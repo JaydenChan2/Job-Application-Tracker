@@ -17,7 +17,8 @@ export default function ApplicationCard({ application }: { application: Applicat
       </div>
       {application.deadline && (
         <p className="mt-3 text-xs text-zinc-500">
-          Deadline: {new Date(application.deadline).toLocaleDateString()}
+          Deadline:{" "}
+          {new Date(application.deadline).toLocaleDateString(undefined, { timeZone: "UTC" })}
         </p>
       )}
     </Link>

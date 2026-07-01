@@ -41,6 +41,14 @@ export default function ApplicationDetailPage() {
     load();
   }
 
+  async function handleDeadlineChange(deadline: string) {
+    if (!application) return;
+    const res = await api.patch<ApplicationDetail>(`/applications/${id}`, {
+      deadline: deadline || null,
+    });
+    setApplication((prev) => (prev ? { ...prev, ...res.data } : prev));
+  }
+
   async function handleDelete() {
     if (!confirm("Delete this application? This cannot be undone.")) return;
     await api.delete(`/applications/${id}`);
@@ -140,6 +148,16 @@ export default function ApplicationDetailPage() {
             ))}
           </select>
         </div>
+      </section>
+
+      <section className="mt-6">
+        <h2 className="mb-2 text-sm font-medium text-zinc-700">Deadline</h2>
+        <input
+          type="date"
+          value={application.deadline ? application.deadline.slice(0, 10) : ""}
+          onChange={(e) => handleDeadlineChange(e.target.value)}
+          className="rounded border border-zinc-300 px-2 py-1.5 text-sm"
+        />
       </section>
 
       <section className="mt-8">
