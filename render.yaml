@@ -1,0 +1,32 @@
+# Render Blueprint: deploys the Express backend + a PostgreSQL database.
+# In Render: New → Blueprint → select this repo.
+databases:
+  - name: jobtracker-db
+    plan: free
+    region: oregon
+    databaseName: jobtracker
+    user: jobtracker
+
+services:
+  - type: web
+    name: jobtracker-backend
+    runtime: node
+    plan: free
+    region: oregon
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npm run build
+    # Migrations run at startup (idempotent) so they work on the free plan,
+    # which has no pre-deploy step.
+    startCommand: npm run prisma:deploy && npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: jobtracker-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FRONTEND_URL
+        value: https://job-application-tracker-nine-jade.vercel.app
