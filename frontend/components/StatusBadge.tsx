@@ -10,7 +10,7 @@ const STYLES: Record<Status, string> = {
   withdrawn: "bg-zinc-200 text-zinc-500",
 };
 
-const LABELS: Record<Status, string> = {
+export const STATUS_LABELS: Record<Status, string> = {
   applied: "Applied",
   oa: "OA",
   phone_screen: "Phone Screen",
@@ -33,7 +33,7 @@ export default function StatusBadge({
         dimmed ? "opacity-40" : ""
       }`}
     >
-      {LABELS[status]}
+      {STATUS_LABELS[status]}
     </span>
   );
 }

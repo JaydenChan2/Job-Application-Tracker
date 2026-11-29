@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, Application, Status, STATUSES } from "@/lib/api";
+import { api, Application, getErrorMessage, Status, STATUSES } from "@/lib/api";
 import ApplicationCard from "@/components/ApplicationCard";
 import StatsBar from "@/components/StatsBar";
 import StatusBadge from "@/components/StatusBadge";
@@ -23,7 +23,7 @@ export default function DashboardPage() {
     api
       .get<Application[]>("/applications")
       .then((res) => setApplications(res.data))
-      .catch(() => setError("Failed to load applications"));
+      .catch((err) => setError(getErrorMessage(err, "Failed to load applications")));
   }, [router]);
 
   function handleLogout() {

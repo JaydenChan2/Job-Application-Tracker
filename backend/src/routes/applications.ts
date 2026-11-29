@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { auth } from "../middleware/auth";
 import { prisma } from "../lib/prisma";
+import { asyncHandler } from "../lib/asyncHandler";
 
 const router = Router();
 
@@ -16,15 +17,15 @@ const VALID_STATUSES = [
 
 router.use(auth);
 
-router.get("/", async (req, res) => {
+router.get("/", asyncHandler(async (req, res) => {
   const applications = await prisma.application.findMany({
     where: { userId: req.userId },
     orderBy: { createdAt: "desc" },
   });
   res.json(applications);
-});
+}));
 
-router.post("/", async (req, res) => {
+router.post("/", asyncHandler(async (req, res) => {
   const { company, role, jobUrl, deadline, status } = req.body ?? {};
 
   if (typeof company !== "string" || !company || typeof role !== "string" || !role) {
@@ -46,9 +47,9 @@ router.post("/", async (req, res) => {
   });
 
   res.status(201).json(application);
-});
+}));
 
-router.get("/:id", async (req, res) => {
+router.get("/:id", asyncHandler(async (req, res) => {
   const application = await prisma.application.findFirst({
     where: { id: req.params.id, userId: req.userId },
     include: {
@@ -63,9 +64,9 @@ router.get("/:id", async (req, res) => {
   }
 
   res.json(application);
-});
+}));
 
-router.patch("/:id", async (req, res) => {
+router.patch("/:id", asyncHandler(async (req, res) => {
   const existing = await prisma.application.findFirst({
     where: { id: req.params.id, userId: req.userId },
   });
@@ -100,9 +101,9 @@ router.patch("/:id", async (req, res) => {
   ]);
 
   res.json(application);
-});
+}));
 
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", asyncHandler(async (req, res) => {
   const existing = await prisma.application.findFirst({
     where: { id: req.params.id, userId: req.userId },
   });
@@ -112,6 +113,6 @@ router.delete("/:id", async (req, res) => {
 
   await prisma.application.delete({ where: { id: existing.id } });
   res.status(204).send();
-});
+}));
 
 export default router;

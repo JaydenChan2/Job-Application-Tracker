@@ -1,16 +1,21 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, ApplicationDetail, STATUSES } from "@/lib/api";
-import StatusBadge from "@/components/StatusBadge";
+import { api, ApplicationDetail, getErrorMessage, Status, STATUSES } from "@/lib/api";
+import StatusBadge, { STATUS_LABELS } from "@/components/StatusBadge";
+
+function statusLabel(status: string) {
+  return STATUS_LABELS[status as Status] ?? status;
+}
 
 export default function ApplicationDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [application, setApplication] = useState<ApplicationDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [contactName, setContactName] = useState("");
   const [contactRelationship, setContactRelationship] = useState("recruiter");
@@ -19,72 +24,94 @@ export default function ApplicationDetailPage() {
 
   const [noteContent, setNoteContent] = useState("");
 
+  const load = useCallback(() => {
+    api
+      .get<ApplicationDetail>(`/applications/${id}`)
+      .then((res) => setApplication(res.data))
+      .catch((err) => setError(getErrorMessage(err, "Failed to load application")));
+  }, [id]);
+
   useEffect(() => {
     if (!localStorage.getItem("token")) {
       router.replace("/login");
       return;
     }
     load();
-  }, [id]);
+  }, [load, router]);
 
-  function load() {
-    api
-      .get<ApplicationDetail>(`/applications/${id}`)
-      .then((res) => setApplication(res.data))
-      .catch(() => setError("Failed to load application"));
+  // Runs a mutation and surfaces any failure instead of failing silently.
+  async function run(action: () => Promise<void>) {
+    setActionError(null);
+    try {
+      await action();
+    } catch (err) {
+      setActionError(getErrorMessage(err));
+    }
   }
 
-  async function handleStatusChange(status: string) {
-    if (!application) return;
-    const res = await api.patch<ApplicationDetail>(`/applications/${id}`, { status });
-    setApplication((prev) => (prev ? { ...prev, ...res.data } : prev));
-    load();
-  }
-
-  async function handleDeadlineChange(deadline: string) {
-    if (!application) return;
-    const res = await api.patch<ApplicationDetail>(`/applications/${id}`, {
-      deadline: deadline || null,
+  function handleStatusChange(status: string) {
+    return run(async () => {
+      await api.patch(`/applications/${id}`, { status });
+      load();
     });
-    setApplication((prev) => (prev ? { ...prev, ...res.data } : prev));
   }
 
-  async function handleDelete() {
+  function handleDeadlineChange(deadline: string) {
+    return run(async () => {
+      const res = await api.patch<ApplicationDetail>(`/applications/${id}`, {
+        deadline: deadline || null,
+      });
+      setApplication((prev) => (prev ? { ...prev, ...res.data } : prev));
+    });
+  }
+
+  function handleDelete() {
     if (!confirm("Delete this application? This cannot be undone.")) return;
-    await api.delete(`/applications/${id}`);
-    router.push("/dashboard");
-  }
-
-  async function handleAddContact(e: FormEvent) {
-    e.preventDefault();
-    await api.post(`/applications/${id}/contacts`, {
-      name: contactName,
-      relationship: contactRelationship,
-      email: contactEmail || undefined,
-      linkedinUrl: contactLinkedin || undefined,
+    return run(async () => {
+      await api.delete(`/applications/${id}`);
+      router.push("/dashboard");
     });
-    setContactName("");
-    setContactEmail("");
-    setContactLinkedin("");
-    load();
   }
 
-  async function handleDeleteContact(contactId: string) {
-    await api.delete(`/contacts/${contactId}`);
-    load();
-  }
-
-  async function handleAddNote(e: FormEvent) {
+  function handleAddContact(e: FormEvent) {
     e.preventDefault();
-    if (!noteContent.trim()) return;
-    await api.post(`/applications/${id}/notes`, { content: noteContent });
-    setNoteContent("");
-    load();
+    return run(async () => {
+      await api.post(`/applications/${id}/contacts`, {
+        name: contactName,
+        relationship: contactRelationship,
+        email: contactEmail || undefined,
+        linkedinUrl: contactLinkedin || undefined,
+      });
+      setContactName("");
+      setContactEmail("");
+      setContactLinkedin("");
+      load();
+    });
   }
 
-  async function handleDeleteNote(noteId: string) {
-    await api.delete(`/notes/${noteId}`);
-    load();
+  function handleDeleteContact(contactId: string) {
+    return run(async () => {
+      await api.delete(`/contacts/${contactId}`);
+      load();
+    });
+  }
+
+  function handleAddNote(e: FormEvent) {
+    e.preventDefault();
+    const content = noteContent.trim();
+    if (!content) return;
+    return run(async () => {
+      await api.post(`/applications/${id}/notes`, { content });
+      setNoteContent("");
+      load();
+    });
+  }
+
+  function handleDeleteNote(noteId: string) {
+    return run(async () => {
+      await api.delete(`/notes/${noteId}`);
+      load();
+    });
   }
 
   if (error) {
@@ -121,6 +148,8 @@ export default function ApplicationDetailPage() {
         </button>
       </div>
 
+      {actionError && <p className="mt-4 text-sm text-red-600">{actionError}</p>}
+
       {application.jobUrl && (
         <a
           href={application.jobUrl}
@@ -143,7 +172,7 @@ export default function ApplicationDetailPage() {
           >
             {STATUSES.map((s) => (
               <option key={s} value={s}>
-                {s}
+                {STATUS_LABELS[s]}
               </option>
             ))}
           </select>
@@ -269,7 +298,9 @@ export default function ApplicationDetailPage() {
           <ul className="flex flex-col gap-1 text-sm text-zinc-500">
             {application.statusHistory.map((h) => (
               <li key={h.id}>
-                {h.oldStatus ? `${h.oldStatus} → ${h.newStatus}` : `Set to ${h.newStatus}`} on{" "}
+                {h.oldStatus
+                  ? `${statusLabel(h.oldStatus)} → ${statusLabel(h.newStatus)}`
+                  : `Set to ${statusLabel(h.newStatus)}`} on{" "}
                 {new Date(h.changedAt).toLocaleString()}
               </li>
             ))}

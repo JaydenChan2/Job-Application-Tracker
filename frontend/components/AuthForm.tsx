@@ -3,7 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { api } from "@/lib/api";
+import { api, getErrorMessage } from "@/lib/api";
 
 export default function AuthForm({ mode }: { mode: "login" | "register" }) {
   const router = useRouter();
@@ -20,8 +20,8 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
       const res = await api.post<{ token: string }>(`/auth/${mode}`, { email, password });
       localStorage.setItem("token", res.data.token);
       router.push("/dashboard");
-    } catch (err: any) {
-      setError(err.response?.data?.error ?? "Something went wrong");
+    } catch (err) {
+      setError(getErrorMessage(err, "Something went wrong"));
     } finally {
       setSubmitting(false);
     }

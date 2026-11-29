@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { api, Application } from "@/lib/api";
+import { api, getErrorMessage, Application } from "@/lib/api";
 
 export default function AddApplicationModal({
   onClose,
@@ -30,8 +30,8 @@ export default function AddApplicationModal({
       });
       onCreated(res.data);
       onClose();
-    } catch (err: any) {
-      setError(err.response?.data?.error ?? "Failed to create application");
+    } catch (err) {
+      setError(getErrorMessage(err, "Failed to create application"));
     } finally {
       setSubmitting(false);
     }

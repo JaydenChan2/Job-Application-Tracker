@@ -1,7 +1,12 @@
-import axios from "axios";
+import axios, { isAxiosError } from "axios";
+
+// NEXT_PUBLIC_* variables are inlined at BUILD time. On Vercel this must be set
+// in Project Settings → Environment Variables *before* deploying, otherwise the
+// deployed site will try to call localhost.
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/+$/, "");
 
 export const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000",
+  baseURL: API_URL,
 });
 
 api.interceptors.request.use((config) => {
@@ -15,13 +20,27 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && typeof window !== "undefined") {
+    // A 401 from /auth/login or /auth/register just means bad credentials; let
+    // the form show the error instead of redirecting (which reloads the page).
+    const isAuthRequest = error.config?.url?.startsWith("/auth/");
+    if (error.response?.status === 401 && !isAuthRequest && typeof window !== "undefined") {
       localStorage.removeItem("token");
       window.location.href = "/login";
     }
     return Promise.reject(error);
   }
 );
+
+export function getErrorMessage(err: unknown, fallback = "Something went wrong"): string {
+  if (isAxiosError(err)) {
+    const message = (err.response?.data as { error?: unknown } | undefined)?.error;
+    if (typeof message === "string") return message;
+    if (!err.response) {
+      return `Can't reach the server at ${API_URL}. Check that the backend is running and that NEXT_PUBLIC_API_URL / CORS are configured.`;
+    }
+  }
+  return fallback;
+}
 
 export type Status =
   | "applied"

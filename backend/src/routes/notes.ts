@@ -1,12 +1,11 @@
 import { Router } from "express";
 import { auth } from "../middleware/auth";
 import { prisma } from "../lib/prisma";
+import { asyncHandler } from "../lib/asyncHandler";
 
 const router = Router();
 
-router.use(auth);
-
-router.post("/applications/:id/notes", async (req, res) => {
+router.post("/applications/:id/notes", auth, asyncHandler(async (req, res) => {
   const application = await prisma.application.findFirst({
     where: { id: req.params.id, userId: req.userId },
   });
@@ -24,9 +23,9 @@ router.post("/applications/:id/notes", async (req, res) => {
   });
 
   res.status(201).json(note);
-});
+}));
 
-router.delete("/notes/:id", async (req, res) => {
+router.delete("/notes/:id", auth, asyncHandler(async (req, res) => {
   const note = await prisma.note.findFirst({
     where: { id: req.params.id, application: { userId: req.userId } },
   });
@@ -36,6 +35,6 @@ router.delete("/notes/:id", async (req, res) => {
 
   await prisma.note.delete({ where: { id: note.id } });
   res.status(204).send();
-});
+}));
 
 export default router;

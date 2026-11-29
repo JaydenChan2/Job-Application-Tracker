@@ -56,7 +56,7 @@ User
       └── StatusHistory (oldStatus, newStatus, changedAt)
 ```
 
-**Application statuses:** `applied` · `phone_screen` · `interview` · `offer` · `rejected` · `withdrawn`
+**Application statuses:** `applied` · `oa` · `phone_screen` · `interview` · `offer` · `rejected` · `withdrawn`
 
 ---
 
@@ -161,12 +161,14 @@ Open **http://localhost:3000** in your browser.
 | GET    | `/applications`                       | ✅   | List all applications              |
 | POST   | `/applications`                       | ✅   | Create a new application           |
 | GET    | `/applications/:id`                   | ✅   | Get a single application           |
-| PUT    | `/applications/:id`                   | ✅   | Update an application              |
+| PATCH  | `/applications/:id`                   | ✅   | Update an application              |
 | DELETE | `/applications/:id`                   | ✅   | Delete an application              |
-| GET    | `/applications/:id/contacts`          | ✅   | List contacts for an application   |
 | POST   | `/applications/:id/contacts`          | ✅   | Add a contact                      |
-| GET    | `/applications/:id/notes`             | ✅   | List notes for an application      |
+| DELETE | `/contacts/:id`                       | ✅   | Remove a contact                   |
 | POST   | `/applications/:id/notes`             | ✅   | Add a note                         |
+| DELETE | `/notes/:id`                          | ✅   | Remove a note                      |
+
+Contacts, notes, and status history are returned as part of `GET /applications/:id`.
 
 All authenticated routes require an `Authorization: Bearer <token>` header.
 
@@ -201,9 +203,10 @@ All authenticated routes require an `Authorization: Bearer <token>` header.
 | Script                  | Description                                    |
 |-------------------------|------------------------------------------------|
 | `npm run dev`           | Start backend in watch mode with `tsx`         |
-| `npm run build`         | Compile TypeScript to `dist/`                  |
+| `npm run build`         | Generate Prisma client and compile to `dist/`  |
 | `npm run start`         | Run compiled production build                  |
-| `npm run prisma:migrate`| Run DB migrations                              |
+| `npm run prisma:migrate`| Create/apply migrations in development         |
+| `npm run prisma:deploy` | Apply existing migrations in production        |
 | `npm run prisma:generate`| Regenerate Prisma client                      |
 
 ### Frontend (`/frontend`)
@@ -214,6 +217,32 @@ All authenticated routes require an `Authorization: Bearer <token>` header.
 | `npm run build` | Build production bundle               |
 | `npm run start` | Serve the production build            |
 | `npm run lint`  | Run ESLint                            |
+
+---
+
+## ☁️ Deployment
+
+Vercel only hosts the **frontend**. The Express backend and PostgreSQL database need to be hosted separately (e.g. [Render](https://render.com) or [Railway](https://railway.app) for the backend, [Neon](https://neon.tech) or [Supabase](https://supabase.com) for Postgres).
+
+### Database
+Create a hosted PostgreSQL database and copy its connection string.
+
+### Backend (Render / Railway)
+- **Root directory:** `backend`
+- **Build command:** `npm install && npm run build && npm run prisma:deploy`
+- **Start command:** `npm start`
+- **Environment variables:**
+  - `DATABASE_URL` — your hosted Postgres connection string
+  - `JWT_SECRET` — a long random string (e.g. `openssl rand -hex 32`)
+  - `FRONTEND_URL` — your Vercel URL, e.g. `https://your-app.vercel.app` (comma-separate multiple origins)
+
+Check it's up by visiting `https://<your-backend>/health`. It should return `{"ok":true}`.
+
+### Frontend (Vercel)
+- **Root directory:** `frontend`
+- **Environment variable:** `NEXT_PUBLIC_API_URL` = your backend URL, e.g. `https://your-backend.onrender.com`
+
+> ⚠️ `NEXT_PUBLIC_*` variables are baked in **at build time**. After adding or changing `NEXT_PUBLIC_API_URL`, you must **redeploy** the frontend for it to take effect.
 
 ---
 
