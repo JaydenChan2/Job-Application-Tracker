@@ -27,6 +27,7 @@
 - 🔄 **Timeline** — Automatically records every status change
 - 👤 **Contacts** — Recruiters, referrals, and interviewers with email and LinkedIn links
 - 📝 **Notes** — Multi-line interview and prep notes per application
+- 🧩 **Browser extension** — Automatically saves jobs you apply to on LinkedIn, Indeed, Greenhouse, Lever, Ashby, Workday, and more (see [`extension/`](extension/README.md))
 
 ---
 
@@ -36,6 +37,7 @@
 Job-Application-Tracker/
 ├── frontend/          # Next.js 16 + React 19 + Tailwind CSS + TypeScript
 ├── backend/           # Express + Prisma ORM + PostgreSQL + TypeScript
+├── extension/         # Chrome extension that saves applications automatically
 └── docker-compose.yml # PostgreSQL database (containerized)
 ```
 

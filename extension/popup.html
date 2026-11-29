@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Job Tracker</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <strong>Job Tracker</strong>
+    <a id="open-app" href="#" target="_blank" rel="noopener">Open dashboard ↗</a>
+  </header>
+
+  <p id="loading" class="muted">Loading…</p>
+
+  <!-- Logged out -->
+  <form id="login" hidden>
+    <p class="muted">Log in with your Job Tracker account.</p>
+    <input id="email" type="email" placeholder="Email" autocomplete="username" required />
+    <input id="password" type="password" placeholder="Password" autocomplete="current-password" required />
+    <button type="submit" class="primary">Log in</button>
+    <p id="login-error" class="error" hidden></p>
+    <p class="muted small">First request can take up to a minute while the server wakes up.</p>
+  </form>
+
+  <!-- Logged in -->
+  <div id="main" hidden>
+    <form id="save">
+      <h2>Save this job</h2>
+      <label>Company<input id="company" required maxlength="200" /></label>
+      <label>Role<input id="role" required maxlength="200" /></label>
+      <div class="row">
+        <label>Location<input id="location" maxlength="200" /></label>
+        <label>Salary<input id="salary" maxlength="100" /></label>
+      </div>
+      <label>Job URL<input id="jobUrl" /></label>
+      <div class="row">
+        <label>Status
+          <select id="status">
+            <option value="applied">Applied</option>
+            <option value="oa">OA</option>
+            <option value="phone_screen">Phone Screen</option>
+            <option value="interview">Interview</option>
+            <option value="offer">Offer</option>
+            <option value="rejected">Rejected</option>
+            <option value="withdrawn">Withdrawn</option>
+          </select>
+        </label>
+        <label>Date applied<input id="appliedAt" type="date" /></label>
+      </div>
+      <button type="submit" class="primary" id="save-button">Save application</button>
+      <p id="save-result" hidden></p>
+    </form>
+
+    <footer>
+      <label class="toggle">
+        <input type="checkbox" id="auto-track" />
+        Save automatically when I submit an application on LinkedIn, Indeed, Greenhouse, Lever, Ashby, Workday, Workable, or SmartRecruiters
+      </label>
+      <p class="muted small">Logged in as <span id="who"></span> · <a href="#" id="logout">Log out</a></p>
+    </footer>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
