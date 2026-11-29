@@ -73,6 +73,11 @@ export interface Application {
   appliedAt: string;
   deadline: string | null;
   followUpAt: string | null;
+  resumeId: string | null;
+  resume?: { id: string; name: string } | null;
+  matchScore: number | null;
+  matchedKeywords: string[];
+  missingKeywords: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -87,6 +92,16 @@ export const ACTIVE_STATUSES: Status[] = ["applied", "oa", "phone_screen", "inte
 
 export function isActive(status: Status) {
   return ACTIVE_STATUSES.includes(status);
+}
+
+export interface Resume {
+  id: string;
+  name: string;
+  createdAt: string;
+  applicationCount?: number;
+  averageMatch?: number | null;
+  text?: string;
+  duplicate?: boolean;
 }
 
 export interface Contact {

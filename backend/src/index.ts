@@ -5,6 +5,7 @@ import applicationsRouter from "./routes/applications";
 import authRouter from "./routes/auth";
 import contactsRouter from "./routes/contacts";
 import notesRouter from "./routes/notes";
+import resumesRouter from "./routes/resumes";
 import { ValidationError } from "./lib/validate";
 
 for (const name of ["DATABASE_URL", "JWT_SECRET"]) {
@@ -34,12 +35,15 @@ app.use(
     },
   })
 );
+// Resume uploads carry a base64 file (up to 5 MB, ~6.7 MB encoded); everything else stays small.
+app.use("/resumes", express.json({ limit: "8mb" }));
 app.use(express.json({ limit: "200kb" }));
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
 app.use("/auth", authRouter);
 app.use("/applications", applicationsRouter);
+app.use("/resumes", resumesRouter);
 app.use("/", contactsRouter);
 app.use("/", notesRouter);
 

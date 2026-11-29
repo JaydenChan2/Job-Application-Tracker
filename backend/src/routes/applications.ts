@@ -2,6 +2,7 @@ import { Router } from "express";
 import { auth } from "../middleware/auth";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/asyncHandler";
+import { matchResume } from "../lib/match";
 import {
   optionalDate,
   optionalText,
@@ -48,9 +49,23 @@ function parseApplicationInput(body: Record<string, unknown>, partial: boolean) 
     appliedAt: appliedAt ?? undefined,
     deadline: optionalDate(body.deadline, "deadline"),
     followUpAt: optionalDate(body.followUpAt, "followUpAt"),
+    resumeId: optionalText(body.resumeId, "resumeId", 100),
   };
   return data;
 }
+
+// Keyword match for a resume + job description, or cleared fields if either is missing.
+async function matchFields(userId: string, resumeId: string | null, jobDescription: string | null) {
+  const empty = { matchScore: null, matchedKeywords: [], missingKeywords: [] };
+  if (!resumeId) return empty;
+  const resume = await prisma.resume.findFirst({ where: { id: resumeId, userId }, select: { text: true } });
+  if (!resume) throw new ValidationError("resumeId does not match one of your resumes");
+  if (!jobDescription) return empty;
+  const { score, matched, missing } = matchResume(resume.text, jobDescription);
+  return { matchScore: score, matchedKeywords: matched, missingKeywords: missing };
+}
+
+const withResume = { resume: { select: { id: true, name: true } } } as const;
 
 router.use(auth);
 
@@ -60,7 +75,7 @@ router.get("/", asyncHandler(async (req, res) => {
     orderBy: { createdAt: "desc" },
     // Past statuses let the dashboard count e.g. "reached interview" even if
     // the application was later rejected.
-    include: { statusHistory: { select: { newStatus: true } } },
+    include: { statusHistory: { select: { newStatus: true } }, ...withResume },
   });
   res.json(applications);
 }));
@@ -68,17 +83,35 @@ router.get("/", asyncHandler(async (req, res) => {
 router.post("/", asyncHandler(async (req, res) => {
   const data = parseApplicationInput(req.body ?? {}, false);
 
+  const match = await matchFields(req.userId!, data.resumeId ?? null, data.jobDescription ?? null);
   const application = await prisma.application.create({
-    data: { ...data, company: data.company!, role: data.role!, userId: req.userId! },
+    data: { ...data, ...match, company: data.company!, role: data.role!, userId: req.userId! },
+    include: withResume,
   });
 
   res.status(201).json(application);
+}));
+
+// Recompute every match (e.g. after the keyword list is improved).
+router.post("/rescore", asyncHandler(async (req, res) => {
+  const applications = await prisma.application.findMany({
+    where: { userId: req.userId, resumeId: { not: null } },
+    select: { id: true, resumeId: true, jobDescription: true },
+  });
+  for (const a of applications) {
+    await prisma.application.update({
+      where: { id: a.id },
+      data: await matchFields(req.userId!, a.resumeId, a.jobDescription),
+    });
+  }
+  res.json({ rescored: applications.length });
 }));
 
 router.get("/:id", asyncHandler(async (req, res) => {
   const application = await prisma.application.findFirst({
     where: { id: req.params.id, userId: req.userId },
     include: {
+      ...withResume,
       contacts: true,
       notes: { orderBy: { createdAt: "desc" } },
       statusHistory: { orderBy: { changedAt: "desc" } },
@@ -102,10 +135,20 @@ router.patch("/:id", asyncHandler(async (req, res) => {
 
   const data = parseApplicationInput(req.body ?? {}, true);
   const newStatus = data.status;
+
+  // Re-score when the resume or job description changes.
+  const match =
+    data.resumeId !== undefined || data.jobDescription !== undefined
+      ? await matchFields(
+          req.userId!,
+          data.resumeId !== undefined ? data.resumeId : existing.resumeId,
+          data.jobDescription !== undefined ? data.jobDescription : existing.jobDescription
+        )
+      : {};
   const statusChanged = newStatus !== undefined && newStatus !== existing.status;
 
   const [application] = await prisma.$transaction([
-    prisma.application.update({ where: { id: existing.id }, data }),
+    prisma.application.update({ where: { id: existing.id }, data: { ...data, ...match }, include: withResume }),
     ...(statusChanged
       ? [
           prisma.statusHistory.create({

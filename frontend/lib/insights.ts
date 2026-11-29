@@ -71,3 +71,64 @@ export function getPipelineStats(applications: ApplicationListItem[]) {
     offers,
   };
 }
+
+// ---------- Resume match vs. interviews ----------
+
+/** Applications needed (with a match score and an outcome) before estimating. */
+export const MIN_OUTCOMES = 10;
+const MIN_BUCKET = 3;
+/** "Applied" for this long with no change counts as no response. */
+const NO_RESPONSE_AFTER_DAYS = 21;
+
+export const MATCH_BUCKETS = [
+  { key: "strong", label: "Strong match", range: "70+", min: 70, max: 101 },
+  { key: "partial", label: "Partial match", range: "40–69", min: 40, max: 70 },
+  { key: "weak", label: "Weak match", range: "<40", min: 0, max: 40 },
+] as const;
+
+export function matchBucket(score: number) {
+  return MATCH_BUCKETS.find((b) => score >= b.min && score < b.max)!;
+}
+
+// Do we know how this one turned out? Withdrawn ones say nothing about the employer.
+function hasOutcome(a: ApplicationListItem) {
+  if (a.status === "withdrawn") return false;
+  if (a.status !== "applied") return true;
+  return daysSince(a.appliedAt) >= NO_RESPONSE_AFTER_DAYS;
+}
+
+export function getMatchInsights(applications: ApplicationListItem[], excludeId?: string) {
+  const scored = applications.filter((a) => a.id !== excludeId && a.matchScore != null && hasOutcome(a));
+  const buckets = MATCH_BUCKETS.map((bucket) => {
+    const inBucket = scored.filter((a) => a.matchScore! >= bucket.min && a.matchScore! < bucket.max);
+    const interviewed = inBucket.filter((a) => everReached(a, INTERVIEWED)).length;
+    return { ...bucket, total: inBucket.length, interviewed, rate: inBucket.length ? interviewed / inBucket.length : null };
+  });
+  const interviewed = scored.filter((a) => everReached(a, INTERVIEWED)).length;
+  return {
+    sample: scored.length,
+    enough: scored.length >= MIN_OUTCOMES,
+    overallRate: scored.length ? interviewed / scored.length : null,
+    buckets,
+  };
+}
+
+export type InterviewEstimate =
+  | { kind: "estimate"; rate: number; sample: number; interviewed: number; bucketLabel: string }
+  | { kind: "overall"; rate: number; sample: number; bucketLabel: string }
+  | { kind: "not_enough"; have: number; need: number };
+
+/** Interview chance for one application, from the user's own past results at a similar match. */
+export function estimateInterviewChance(
+  application: Pick<ApplicationListItem, "id" | "matchScore">,
+  applications: ApplicationListItem[]
+): InterviewEstimate | null {
+  if (application.matchScore == null) return null;
+  const insights = getMatchInsights(applications, application.id);
+  if (!insights.enough) return { kind: "not_enough", have: insights.sample, need: MIN_OUTCOMES };
+  const bucket = insights.buckets.find((b) => b.key === matchBucket(application.matchScore!).key)!;
+  if (bucket.total >= MIN_BUCKET) {
+    return { kind: "estimate", rate: bucket.rate!, sample: bucket.total, interviewed: bucket.interviewed, bucketLabel: bucket.label.toLowerCase() };
+  }
+  return { kind: "overall", rate: insights.overallRate!, sample: insights.sample, bucketLabel: bucket.label.toLowerCase() };
+}
