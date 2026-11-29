@@ -21,6 +21,7 @@
 - 📊 **Pipeline stats** — Response rate, interview rate, and offers (counts applications that reached a stage even if later rejected)
 - ⏰ **Needs attention** — Surfaces follow-ups that are due, deadlines in the next week, and applications with no update in 14+ days
 - 📌 **Application tracking** — Company, role, status, location, salary, job URL, date applied, deadline, and follow-up date, all editable
+- 🎯 **Interview-chance predictor** — Estimates your odds of landing an interview for each application from resume ↔ job-description match, missing key skills, required vs. actual years of experience, role seniority, referrals/recruiter contacts, and how long you've waited. Shows the factors driving it, a likely range, and what would raise it. Starts from typical hiring-funnel rates and recalibrates to your own outcomes (Bayesian logistic regression) as applications get responses — see [`backend/src/lib/predict.ts`](backend/src/lib/predict.ts)
 - 📄 **Saved job descriptions** — Keep the posting text after it's taken down, for interview prep
 - 🔎 **Search, filter & sort** — By company/role/location, status, recency, date applied, or deadline
 - 📤 **CSV export** — Download the applications currently shown
@@ -170,12 +171,13 @@ Open **http://localhost:3000** in your browser.
 | GET    | `/applications/:id`                   | ✅   | Get a single application           |
 | PATCH  | `/applications/:id`                   | ✅   | Update an application              |
 | DELETE | `/applications/:id`                   | ✅   | Delete an application              |
+| GET    | `/applications/:id/prediction`        | ✅   | Interview-chance estimate with factors and suggestions |
 | POST   | `/applications/:id/contacts`          | ✅   | Add a contact                      |
 | DELETE | `/contacts/:id`                       | ✅   | Remove a contact                   |
 | POST   | `/applications/:id/notes`             | ✅   | Add a note                         |
 | DELETE | `/notes/:id`                          | ✅   | Remove a note                      |
 
-Contacts, notes, and status history are returned as part of `GET /applications/:id`.
+Contacts, notes, and status history are returned as part of `GET /applications/:id`. `GET /applications` includes a compact `interviewChance` for each application.
 
 All authenticated routes require an `Authorization: Bearer <token>` header.
 
