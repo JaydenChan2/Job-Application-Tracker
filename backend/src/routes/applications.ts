@@ -3,6 +3,7 @@ import { auth } from "../middleware/auth";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/asyncHandler";
 import { matchResume } from "../lib/match";
+import { buildModel, predict, PredictInput, summarize } from "../lib/predict";
 import {
   optionalDate,
   optionalText,
@@ -67,6 +68,34 @@ async function matchFields(userId: string, resumeId: string | null, jobDescripti
 
 const withResume = { resume: { select: { id: true, name: true } } } as const;
 
+// Everything the interview predictor needs for each of a user's applications.
+async function predictInputs(userId: string): Promise<PredictInput[]> {
+  const [applications, resumes] = await Promise.all([
+    prisma.application.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        role: true,
+        status: true,
+        appliedAt: true,
+        updatedAt: true,
+        jobDescription: true,
+        resumeId: true,
+        contacts: { select: { relationship: true } },
+        statusHistory: { select: { newStatus: true } },
+      },
+    }),
+    prisma.resume.findMany({ where: { userId }, select: { id: true, text: true } }),
+  ]);
+  const text = new Map(resumes.map((r) => [r.id, r.text]));
+  return applications.map((a) => ({
+    ...a,
+    resumeText: a.resumeId ? text.get(a.resumeId) ?? null : null,
+    contactRelationships: a.contacts.map((c) => c.relationship),
+    statusHistory: a.statusHistory.map((h) => h.newStatus),
+  }));
+}
+
 router.use(auth);
 
 router.get("/", asyncHandler(async (req, res) => {
@@ -77,7 +106,16 @@ router.get("/", asyncHandler(async (req, res) => {
     // the application was later rejected.
     include: { statusHistory: { select: { newStatus: true } }, ...withResume },
   });
-  res.json(applications);
+  // One model per request, trained on the outcomes of the user's past applications.
+  const inputs = await predictInputs(req.userId!);
+  const model = buildModel(inputs);
+  const byId = new Map(inputs.map((i) => [i.id, i]));
+  res.json(
+    applications.map((a) => ({
+      ...a,
+      interviewChance: byId.has(a.id) ? summarize(predict(byId.get(a.id)!, model)) : null,
+    }))
+  );
 }));
 
 router.post("/", asyncHandler(async (req, res) => {
@@ -105,6 +143,15 @@ router.post("/rescore", asyncHandler(async (req, res) => {
     });
   }
   res.json({ rescored: applications.length });
+}));
+
+// Full interview-chance breakdown for one application.
+router.get("/:id/prediction", asyncHandler(async (req, res) => {
+  const inputs = await predictInputs(req.userId!);
+  const target = inputs.find((a) => a.id === req.params.id);
+  if (!target) return res.status(404).json({ error: "Application not found" });
+  // Same model as the list view, so the numbers agree.
+  res.json(predict(target, buildModel(inputs)));
 }));
 
 router.get("/:id", asyncHandler(async (req, res) => {

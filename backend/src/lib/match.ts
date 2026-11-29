@@ -260,24 +260,38 @@ export interface MatchResult {
   missing: string[];
 }
 
+/** Match plus the per-skill weights behind the score (used by the interview predictor). */
+export interface MatchAnalysis extends MatchResult {
+  /** Skill -> weight in the score, most-mentioned first. */
+  weights: Map<string, number>;
+  totalWeight: number;
+}
+
 /** Minimum distinct skills a posting needs before we trust a score. */
 export const MIN_KEYWORDS = 3;
 
-export function matchResume(resumeText: string, jobDescription: string): MatchResult {
+// Skills mentioned more often in the posting matter more (diminishing returns).
+const weight = (mentions: number) => 1 + Math.log2(mentions);
+
+export function analyzeMatch(resumeText: string, jobDescription: string): MatchAnalysis {
   const jd = normalize(jobDescription);
   const resume = normalize(resumeText);
   const wanted = countMentions(jd, jd.toLowerCase());
   const have = withImplied(countMentions(resume, resume.toLowerCase()));
 
-  // Skills mentioned more often in the posting matter more (diminishing returns).
-  const weight = (mentions: number) => 1 + Math.log2(mentions);
   const ranked = [...wanted.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const weights = new Map(ranked.map(([name, n]) => [name, weight(n)]));
   const matched = ranked.filter(([name]) => have.has(name)).map(([name]) => name);
   const missing = ranked.filter(([name]) => !have.has(name)).map(([name]) => name);
+  const totalWeight = [...weights.values()].reduce((a, b) => a + b, 0);
 
-  if (ranked.length < MIN_KEYWORDS) return { score: null, matched, missing };
+  if (ranked.length < MIN_KEYWORDS) return { score: null, matched, missing, weights, totalWeight };
 
-  const total = ranked.reduce((sum, [, n]) => sum + weight(n), 0);
-  const got = ranked.filter(([name]) => have.has(name)).reduce((sum, [, n]) => sum + weight(n), 0);
-  return { score: Math.round((got / total) * 100), matched, missing };
+  const got = matched.reduce((sum, name) => sum + weights.get(name)!, 0);
+  return { score: Math.round((got / totalWeight) * 100), matched, missing, weights, totalWeight };
+}
+
+export function matchResume(resumeText: string, jobDescription: string): MatchResult {
+  const { score, matched, missing } = analyzeMatch(resumeText, jobDescription);
+  return { score, matched, missing };
 }

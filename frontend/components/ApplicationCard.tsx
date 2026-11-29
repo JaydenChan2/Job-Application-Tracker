@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { BellRing, CalendarClock, DollarSign, MapPin } from "lucide-react";
-import { Application, isActive } from "@/lib/api";
+import { BellRing, CalendarClock, DollarSign, MapPin, Target } from "lucide-react";
+import { ApplicationListItem, chanceTone, formatChance, isActive } from "@/lib/api";
 import { daysUntil, formatDate, relativeDays } from "@/lib/dates";
 import StatusBadge, { STATUS_PROGRESS } from "./StatusBadge";
 import { Chip, ProgressBar, Tag, Tone } from "./ui";
@@ -23,9 +23,10 @@ export function CompanyMark({ name, size = "md" }: { name: string; size?: "md" |
   );
 }
 
-export default function ApplicationCard({ application }: { application: Application }) {
+export default function ApplicationCard({ application }: { application: ApplicationListItem }) {
   const active = isActive(application.status);
   const progress = STATUS_PROGRESS[application.status];
+  const chance = application.interviewChance;
 
   return (
     <Link
@@ -54,6 +55,14 @@ export default function ApplicationCard({ application }: { application: Applicat
 
       <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-3 text-xs text-subtle">
         <span className="mr-auto">Applied {formatDate(application.appliedAt)}</span>
+        {chance?.state === "estimate" && (
+          <span title={`Estimated interview chance (likely ${formatChance(chance.low)}–${formatChance(chance.high)})`}>
+            <Tag tone={chanceTone(chance.chance)}>
+              <Target className="size-3" />
+              {formatChance(chance.chance)} interview
+            </Tag>
+          </span>
+        )}
         {application.deadline && active && (
           <Tag tone={dueTone(daysUntil(application.deadline))}>
             <CalendarClock className="size-3" />

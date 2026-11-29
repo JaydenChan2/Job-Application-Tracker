@@ -22,6 +22,7 @@ import { api, ApplicationDetail, getErrorMessage, isActive, Status, STATUSES } f
 import { addDaysInput, daysUntil, formatDate, formatTimestamp, relativeDays, toDateInput } from "@/lib/dates";
 import AppShell from "@/components/AppShell";
 import { CompanyMark } from "@/components/ApplicationCard";
+import InterviewChanceCard from "@/components/InterviewChanceCard";
 import StatusBadge, { STATUS_LABELS, STATUS_PROGRESS } from "@/components/StatusBadge";
 import {
   Button,
@@ -430,6 +431,13 @@ export default function ApplicationDetailPage() {
 
         {/* ---------- Side column ---------- */}
         <div className="flex min-w-0 flex-col gap-5">
+          <InterviewChanceCard
+            applicationId={application.id}
+            resumeId={application.resumeId}
+            refreshKey={`${application.updatedAt}|${application.contacts.map((c) => c.relationship).join(",")}`}
+            onResumeChange={(resumeId) => update({ resumeId })}
+          />
+
           <Card>
             <CardHeader icon={CalendarDays} title="Status & dates" />
             <div className="flex flex-col gap-4 px-5 pb-5">

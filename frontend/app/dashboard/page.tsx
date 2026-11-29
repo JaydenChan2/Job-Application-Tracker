@@ -22,12 +22,13 @@ import { STATUS_LABELS } from "@/components/StatusBadge";
 import AddApplicationModal from "@/components/AddApplicationModal";
 import { Button, Card, cx, Toggle } from "@/components/ui";
 
-type SortKey = "recent" | "applied" | "deadline" | "company";
+type SortKey = "recent" | "applied" | "deadline" | "chance" | "company";
 
 const SORT_LABELS: Record<SortKey, string> = {
   recent: "Recently updated",
   applied: "Date applied",
   deadline: "Deadline (soonest)",
+  chance: "Interview chance",
   company: "Company (A–Z)",
 };
 
@@ -41,6 +42,16 @@ function sortApplications(list: ApplicationListItem[], sort: SortKey) {
     case "deadline":
       // Applications without a deadline go last.
       return sorted.sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999"));
+    case "chance": {
+      // Highest estimate first; reached-interview next, then no estimate, then closed.
+      const rank = (a: ApplicationListItem) => {
+        const c = a.interviewChance;
+        if (!c) return -1;
+        if (c.state === "estimate") return c.chance;
+        return c.state === "reached" ? -0.5 : -2;
+      };
+      return sorted.sort((a, b) => rank(b) - rank(a));
+    }
     case "company":
       return sorted.sort((a, b) => a.company.localeCompare(b.company, undefined, { sensitivity: "base" }));
   }
