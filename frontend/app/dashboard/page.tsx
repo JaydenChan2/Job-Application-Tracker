@@ -2,13 +2,25 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, ApplicationListItem, getErrorMessage, Status, STATUSES } from "@/lib/api";
+import {
+  BellRing,
+  Briefcase,
+  Download,
+  MessagesSquare,
+  Plus,
+  Trophy,
+  Users,
+} from "lucide-react";
+import { api, ApplicationListItem, getErrorMessage, isActive, Status, STATUSES } from "@/lib/api";
 import { downloadApplicationsCsv } from "@/lib/csv";
+import { getAttentionItems, getPipelineStats } from "@/lib/insights";
+import AppShell, { StatChip } from "@/components/AppShell";
 import ApplicationCard from "@/components/ApplicationCard";
 import AttentionPanel from "@/components/AttentionPanel";
-import PipelineStats from "@/components/PipelineStats";
-import StatusBadge from "@/components/StatusBadge";
+import PipelinePanel from "@/components/PipelinePanel";
+import { STATUS_LABELS } from "@/components/StatusBadge";
 import AddApplicationModal from "@/components/AddApplicationModal";
+import { Button, Card, cx, Toggle } from "@/components/ui";
 
 type SortKey = "recent" | "applied" | "deadline" | "company";
 
@@ -34,12 +46,16 @@ function sortApplications(list: ApplicationListItem[], sort: SortKey) {
   }
 }
 
+const todayLabel = () =>
+  new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+
 export default function DashboardPage() {
   const router = useRouter();
   const [applications, setApplications] = useState<ApplicationListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<Status | "all">("all");
+  const [hideClosed, setHideClosed] = useState(false);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SortKey>("recent");
 
@@ -52,6 +68,12 @@ export default function DashboardPage() {
       .get<ApplicationListItem[]>("/applications")
       .then((res) => setApplications(res.data))
       .catch((err) => setError(getErrorMessage(err, "Failed to load applications")));
+
+    // "Add application" from other pages links here with ?new=1.
+    if (new URLSearchParams(window.location.search).has("new")) {
+      router.replace("/dashboard");
+      queueMicrotask(() => setModalOpen(true));
+    }
   }, [router]);
 
   const closeModal = useCallback(() => setModalOpen(false), []);
@@ -62,131 +84,143 @@ export default function DashboardPage() {
     const filtered = applications.filter(
       (a) =>
         (statusFilter === "all" || a.status === statusFilter) &&
-        (!q ||
-          [a.company, a.role, a.location ?? ""].some((field) => field.toLowerCase().includes(q)))
+        (!hideClosed || isActive(a.status)) &&
+        (!q || [a.company, a.role, a.location ?? ""].some((field) => field.toLowerCase().includes(q)))
     );
     return sortApplications(filtered, sort);
-  }, [applications, statusFilter, search, sort]);
+  }, [applications, statusFilter, hideClosed, search, sort]);
 
-  function handleLogout() {
-    localStorage.removeItem("token");
-    router.push("/login");
-  }
+  const stats = applications ? getPipelineStats(applications) : null;
+  const attentionCount = applications
+    ? new Set(getAttentionItems(applications).map((i) => i.application.id)).size
+    : 0;
+
+  const chips: StatChip[] = stats
+    ? [
+        { icon: Briefcase, label: "Active", value: `${stats.active}/${stats.total}` },
+        { icon: MessagesSquare, label: "Response", value: `${stats.responseRate}%` },
+        { icon: Users, label: "Interviews", value: stats.interviewed },
+        { icon: Trophy, label: "Offers", value: stats.offers },
+        { icon: BellRing, label: "To do", value: attentionCount },
+      ]
+    : [];
 
   return (
-    <div className="mx-auto min-h-screen w-full max-w-5xl px-4 py-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-zinc-900">Applications</h1>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => setModalOpen(true)}
-            className="rounded bg-zinc-900 px-4 py-2 text-sm text-white hover:bg-zinc-800"
+    <AppShell
+      title="Applications"
+      subtitle={
+        <>
+          {todayLabel()}
+          {stats && <> · {stats.active} active</>}
+        </>
+      }
+      chips={chips}
+      search={{ value: search, onChange: setSearch }}
+      alerts={attentionCount}
+      onAlertsClick={() => document.getElementById("attention")?.scrollIntoView({ behavior: "smooth" })}
+      onAdd={() => setModalOpen(true)}
+      actions={
+        <>
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as SortKey)}
+            className="h-10 rounded-full border border-line bg-surface px-4 text-sm text-fg outline-none"
+            aria-label="Sort by"
           >
+            {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
+              <option key={key} value={key}>
+                {SORT_LABELS[key]}
+              </option>
+            ))}
+          </select>
+          <Button variant="primary" icon={Plus} onClick={() => setModalOpen(true)}>
             Add application
-          </button>
-          <button
-            onClick={() => applications && downloadApplicationsCsv(visible)}
-            disabled={!applications || visible.length === 0}
-            className="rounded border border-zinc-300 px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
-            title="Download the applications currently shown as a CSV file"
-          >
-            Export CSV
-          </button>
-          <button
-            onClick={handleLogout}
-            className="rounded border border-zinc-300 px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-100"
-          >
-            Log out
-          </button>
-        </div>
-      </div>
-
-      {error && <p className="text-sm text-red-600">{error}</p>}
-
-      {!applications && !error && <p className="text-sm text-zinc-500">Loading...</p>}
+          </Button>
+        </>
+      }
+    >
+      {error && <p className="text-sm text-red-300">{error}</p>}
+      {!applications && !error && <p className="text-sm text-muted">Loading…</p>}
 
       {applications && applications.length === 0 && (
-        <div className="rounded-lg border border-dashed border-zinc-300 p-10 text-center">
-          <p className="font-medium text-zinc-900">No applications yet</p>
-          <p className="mt-1 text-sm text-zinc-500">
+        <Card className="flex flex-col items-center px-6 py-16 text-center">
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-accent/15 text-accent">
+            <Briefcase className="size-6" />
+          </span>
+          <p className="mt-4 text-lg font-semibold text-fg">No applications yet</p>
+          <p className="mt-1 max-w-sm text-sm text-muted">
             Add your first one to start tracking deadlines, follow-ups, and responses.
           </p>
-          <button
-            onClick={() => setModalOpen(true)}
-            className="mt-4 rounded bg-zinc-900 px-4 py-2 text-sm text-white hover:bg-zinc-800"
-          >
+          <Button variant="primary" icon={Plus} className="mt-5" onClick={() => setModalOpen(true)}>
             Add application
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
       {applications && applications.length > 0 && (
-        <div className="flex flex-col gap-6">
-          <PipelineStats applications={applications} />
-          <AttentionPanel applications={applications} />
-
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                type="search"
-                placeholder="Search company, role, or location"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="flex-1 rounded border border-zinc-300 px-3 py-2 text-sm"
-              />
-              <select
-                value={sort}
-                onChange={(e) => setSort(e.target.value as SortKey)}
-                className="rounded border border-zinc-300 px-3 py-2 text-sm"
-                aria-label="Sort by"
-              >
-                {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
-                  <option key={key} value={key}>
-                    Sort: {SORT_LABELS[key]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => setStatusFilter("all")}
-                className={`rounded-full px-3 py-1 text-xs font-medium ${
-                  statusFilter === "all"
-                    ? "bg-zinc-900 text-white"
-                    : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
-                }`}
-              >
-                All {applications.length}
-              </button>
-              {STATUSES.map((status) => {
-                const count = applications.filter((a) => a.status === status).length;
+        <div className="flex flex-col gap-5">
+          {/* Filter bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="no-scrollbar flex max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-surface p-1">
+              {(["all", ...STATUSES] as const).map((status) => {
+                const count =
+                  status === "all" ? applications.length : applications.filter((a) => a.status === status).length;
+                const selected = statusFilter === status;
                 return (
                   <button
                     key={status}
-                    onClick={() => setStatusFilter(statusFilter === status ? "all" : status)}
-                    aria-pressed={statusFilter === status}
+                    onClick={() => setStatusFilter(status)}
+                    aria-pressed={selected}
+                    className={cx(
+                      "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs transition",
+                      selected ? "bg-surface-3 text-fg" : "text-muted hover:text-fg"
+                    )}
                   >
-                    <StatusBadge
-                      status={status}
-                      count={count}
-                      dimmed={statusFilter !== "all" && statusFilter !== status}
-                    />
+                    {status === "all" ? "All" : STATUS_LABELS[status]}
+                    <span
+                      className={cx(
+                        "rounded-full px-1.5 text-[10px] font-semibold",
+                        selected ? "bg-fg text-canvas" : "bg-surface-3 text-muted"
+                      )}
+                    >
+                      {count}
+                    </span>
                   </button>
                 );
               })}
             </div>
+            <div className="flex items-center gap-4">
+              <Toggle label="Hide closed" checked={hideClosed} onChange={setHideClosed} />
+              <Button
+                size="sm"
+                icon={Download}
+                onClick={() => downloadApplicationsCsv(visible)}
+                disabled={visible.length === 0}
+                title="Download the applications currently shown as a CSV file"
+              >
+                Export CSV
+              </Button>
+            </div>
           </div>
 
-          {visible.length === 0 ? (
-            <p className="text-sm text-zinc-500">No applications match these filters.</p>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {visible.map((app) => (
-                <ApplicationCard key={app.id} application={app} />
-              ))}
-            </div>
-          )}
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+            <section>
+              {visible.length === 0 ? (
+                <Card className="px-6 py-12 text-center text-sm text-muted">No applications match these filters.</Card>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {visible.map((app) => (
+                    <ApplicationCard key={app.id} application={app} />
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <aside className="flex flex-col gap-5" id="attention">
+              <AttentionPanel applications={applications} />
+              <PipelinePanel applications={applications} />
+            </aside>
+          </div>
         </div>
       )}
 
@@ -198,6 +232,6 @@ export default function DashboardPage() {
           }
         />
       )}
-    </div>
+    </AppShell>
   );
 }

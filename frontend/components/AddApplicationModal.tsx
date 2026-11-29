@@ -3,10 +3,11 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api, getErrorMessage, ApplicationListItem, Status, STATUSES } from "@/lib/api";
 import { todayInput } from "@/lib/dates";
+import { X } from "lucide-react";
 import { STATUS_LABELS } from "./StatusBadge";
+import { Button, IconButton, inputClass } from "./ui";
 
-const inputClass = "w-full rounded border border-zinc-300 px-3 py-2 text-sm";
-const labelClass = "flex flex-col gap-1 text-xs font-medium text-zinc-600";
+const labelClass = "flex flex-col gap-1.5 text-xs font-medium text-muted";
 
 export default function AddApplicationModal({
   onClose,
@@ -60,18 +61,24 @@ export default function AddApplicationModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="add-application-title"
-        className="w-full max-w-lg rounded-lg bg-white p-6 shadow-lg"
+        className="w-full max-w-lg rounded-3xl border border-line bg-surface p-6 shadow-2xl"
       >
-        <h2 id="add-application-title" className="mb-4 text-lg font-semibold text-zinc-900">
-          Add application
-        </h2>
+        <div className="mb-5 flex items-start justify-between gap-3">
+          <div>
+            <h2 id="add-application-title" className="text-lg font-semibold text-fg">
+              Add application
+            </h2>
+            <p className="text-xs text-muted">Tip: the browser extension can fill this in for you.</p>
+          </div>
+          <IconButton icon={X} label="Close" onClick={onClose} className="size-8" />
+        </div>
         <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className={labelClass}>
             Company *
@@ -127,22 +134,14 @@ export default function AddApplicationModal({
             <input type="date" className={inputClass} value={deadline} onChange={(e) => setDeadline(e.target.value)} />
           </label>
 
-          {error && <p className="text-sm text-red-600 sm:col-span-2">{error}</p>}
+          {error && <p className="text-sm text-red-300 sm:col-span-2">{error}</p>}
           <div className="mt-2 flex justify-end gap-2 sm:col-span-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded px-4 py-2 text-sm text-zinc-600 hover:bg-zinc-100"
-            >
+            <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded bg-zinc-900 px-4 py-2 text-sm text-white hover:bg-zinc-800 disabled:opacity-50"
-            >
-              {submitting ? "Adding..." : "Add"}
-            </button>
+            </Button>
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting ? "Adding…" : "Add application"}
+            </Button>
           </div>
         </form>
       </div>

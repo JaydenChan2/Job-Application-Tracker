@@ -11,5 +11,5 @@ export default function Home() {
     router.replace(token ? "/dashboard" : "/login");
   }, [router]);
 
-  return <div className="p-8 text-sm text-zinc-500">Loading...</div>;
+  return <div className="p-8 text-sm text-muted">Loading…</div>;
 }

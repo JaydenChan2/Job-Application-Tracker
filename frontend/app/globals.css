@@ -1,22 +1,52 @@
 @import "tailwindcss";
 
-/* The UI is designed for a light background only (dark text, zinc-900 buttons),
-   so don't switch to a dark background when the OS is in dark mode. */
+/* Dark "operations dashboard" theme. Colors are exposed to Tailwind as
+   bg-canvas, bg-surface, text-muted, border-line, bg-accent, etc. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-  color-scheme: light;
+  --canvas: #09090b;
+  --surface: #141416;
+  --surface-2: #1c1c1f;
+  --surface-3: #26262a;
+  --line: #2a2a2e;
+  --fg: #f4f4f5;
+  --muted: #9b9ba3;
+  --subtle: #6b6b73;
+  --accent: #d4f36b;
+  --accent-fg: #101204;
+  color-scheme: dark;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--canvas);
+  color: var(--fg);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Native date pickers: make the calendar icon visible on dark inputs. */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.7);
+  cursor: pointer;
+}
+
+/* Hide scrollbars on horizontally scrolling chip rows. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

@@ -1,13 +1,14 @@
 import { Status } from "@/lib/api";
+import { Tag, Tone } from "./ui";
 
-const STYLES: Record<Status, string> = {
-  applied: "bg-zinc-100 text-zinc-700",
-  oa: "bg-blue-100 text-blue-700",
-  phone_screen: "bg-yellow-100 text-yellow-700",
-  interview: "bg-purple-100 text-purple-700",
-  offer: "bg-green-100 text-green-700",
-  rejected: "bg-red-100 text-red-700",
-  withdrawn: "bg-zinc-200 text-zinc-500",
+export const STATUS_TONES: Record<Status, Tone> = {
+  applied: "neutral",
+  oa: "blue",
+  phone_screen: "amber",
+  interview: "purple",
+  offer: "green",
+  rejected: "red",
+  withdrawn: "neutral",
 };
 
 export const STATUS_LABELS: Record<Status, string> = {
@@ -20,23 +21,15 @@ export const STATUS_LABELS: Record<Status, string> = {
   withdrawn: "Withdrawn",
 };
 
-export default function StatusBadge({
-  status,
-  dimmed = false,
-  count,
-}: {
-  status: Status;
-  dimmed?: boolean;
-  count?: number;
-}) {
-  return (
-    <span
-      className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${STYLES[status]} ${
-        dimmed ? "opacity-40" : ""
-      }`}
-    >
-      {STATUS_LABELS[status]}
-      {count !== undefined && <span className="ml-1 opacity-70">{count}</span>}
-    </span>
-  );
+/** How far through the process an active application is, for progress bars. */
+export const STATUS_PROGRESS: Partial<Record<Status, number>> = {
+  applied: 20,
+  oa: 40,
+  phone_screen: 60,
+  interview: 80,
+  offer: 100,
+};
+
+export default function StatusBadge({ status }: { status: Status }) {
+  return <Tag tone={STATUS_TONES[status]}>{STATUS_LABELS[status]}</Tag>;
 }

@@ -45,7 +45,7 @@ Job-Application-Tracker/
 
 | Layer      | Technology                                    |
 |------------|-----------------------------------------------|
-| Frontend   | Next.js 16, React 19, Tailwind CSS 4, Axios   |
+| Frontend   | Next.js 16, React 19, Tailwind CSS 4, Axios, Lucide icons |
 | Backend    | Node.js, Express 4, TypeScript, tsx           |
 | Database   | PostgreSQL 16 (Docker), Prisma ORM 5          |
 | Auth       | JSON Web Tokens (JWT), bcrypt                 |
@@ -198,7 +198,9 @@ All authenticated routes require an `Authorization: Bearer <token>` header.
 | `AuthForm`              | Shared login / register form                   |
 | `AddApplicationModal`   | Modal for creating a new application           |
 | `ApplicationCard`       | Card view for a single application             |
-| `PipelineStats`         | Response rate, interview rate, and offer stats |
+| `AppShell`              | Icon sidebar, stat chips, search, page header  |
+| `PipelinePanel`         | Funnel of applied → heard back → interviewed → offers |
+| `ui`                    | Shared buttons, cards, tags, toggles, progress bars |
 | `AttentionPanel`        | Follow-ups, deadlines, and stale applications  |
 | `StatusBadge`           | Color-coded badge for application status       |
 
@@ -307,7 +309,8 @@ Job-Application-Tracker/
     │   ├── AddApplicationModal.tsx
     │   ├── ApplicationCard.tsx
     │   ├── AttentionPanel.tsx
-    │   ├── PipelineStats.tsx
+    │   ├── AppShell.tsx
+    │   ├── PipelinePanel.tsx
     │   └── StatusBadge.tsx
     └── package.json
 ```
