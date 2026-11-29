@@ -18,11 +18,15 @@
 ## ✨ Features
 
 - 🔐 **User Authentication** — Secure JWT-based registration and login
-- 📊 **Dashboard** — At-a-glance stats across all your applications
-- 📌 **Application Tracking** — Log company, role, status, job URL, deadlines, and more
-- 🔄 **Status History** — Automatically records every status change over time
-- 👤 **Contacts** — Attach hiring managers or referrals to each application
-- 📝 **Notes** — Keep interview notes and follow-up reminders per application
+- 📊 **Pipeline stats** — Response rate, interview rate, and offers (counts applications that reached a stage even if later rejected)
+- ⏰ **Needs attention** — Surfaces follow-ups that are due, deadlines in the next week, and applications with no update in 14+ days
+- 📌 **Application tracking** — Company, role, status, location, salary, job URL, date applied, deadline, and follow-up date, all editable
+- 📄 **Saved job descriptions** — Keep the posting text after it's taken down, for interview prep
+- 🔎 **Search, filter & sort** — By company/role/location, status, recency, date applied, or deadline
+- 📤 **CSV export** — Download the applications currently shown
+- 🔄 **Timeline** — Automatically records every status change
+- 👤 **Contacts** — Recruiters, referrals, and interviewers with email and LinkedIn links
+- 📝 **Notes** — Multi-line interview and prep notes per application
 
 ---
 
@@ -50,7 +54,8 @@ Job-Application-Tracker/
 
 ```
 User
- └── Application  (company, role, status, jobUrl, deadline)
+ └── Application  (company, role, status, jobUrl, location, salary, jobDescription,
+                   appliedAt, deadline, followUpAt)
       ├── Contact       (name, email, linkedinUrl, relationship)
       ├── Note          (content, createdAt)
       └── StatusHistory (oldStatus, newStatus, changedAt)
@@ -191,7 +196,8 @@ All authenticated routes require an `Authorization: Bearer <token>` header.
 | `AuthForm`              | Shared login / register form                   |
 | `AddApplicationModal`   | Modal for creating a new application           |
 | `ApplicationCard`       | Card view for a single application             |
-| `StatsBar`              | Summary stats strip (total, by status, etc.)   |
+| `PipelineStats`         | Response rate, interview rate, and offer stats |
+| `AttentionPanel`        | Follow-ups, deadlines, and stale applications  |
 | `StatusBadge`           | Color-coded badge for application status       |
 
 ---
@@ -298,7 +304,8 @@ Job-Application-Tracker/
     │   ├── AuthForm.tsx
     │   ├── AddApplicationModal.tsx
     │   ├── ApplicationCard.tsx
-    │   ├── StatsBar.tsx
+    │   ├── AttentionPanel.tsx
+    │   ├── PipelineStats.tsx
     │   └── StatusBadge.tsx
     └── package.json
 ```

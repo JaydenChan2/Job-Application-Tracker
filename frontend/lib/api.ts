@@ -67,10 +67,26 @@ export interface Application {
   role: string;
   status: Status;
   jobUrl: string | null;
+  location: string | null;
+  salary: string | null;
+  jobDescription: string | null;
   appliedAt: string;
   deadline: string | null;
+  followUpAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Shape returned by GET /applications (includes past statuses for stats). */
+export interface ApplicationListItem extends Application {
+  statusHistory?: { newStatus: string }[];
+}
+
+/** Statuses where the process is still ongoing. */
+export const ACTIVE_STATUSES: Status[] = ["applied", "oa", "phone_screen", "interview", "offer"];
+
+export function isActive(status: Status) {
+  return ACTIVE_STATUSES.includes(status);
 }
 
 export interface Contact {

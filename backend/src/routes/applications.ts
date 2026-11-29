@@ -2,6 +2,13 @@ import { Router } from "express";
 import { auth } from "../middleware/auth";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/asyncHandler";
+import {
+  optionalDate,
+  optionalText,
+  optionalUrl,
+  requiredText,
+  ValidationError,
+} from "../lib/validate";
 
 const router = Router();
 
@@ -15,35 +22,54 @@ const VALID_STATUSES = [
   "withdrawn",
 ] as const;
 
+function parseStatus(value: unknown) {
+  if (value === undefined) return undefined;
+  if (!VALID_STATUSES.includes(value as (typeof VALID_STATUSES)[number])) {
+    throw new ValidationError(`status must be one of: ${VALID_STATUSES.join(", ")}`);
+  }
+  return value as string;
+}
+
+// Parses the editable application fields. For a PATCH (`partial`), absent
+// fields come back as `undefined`, which Prisma treats as "leave unchanged".
+function parseApplicationInput(body: Record<string, unknown>, partial: boolean) {
+  const appliedAt = optionalDate(body.appliedAt, "appliedAt");
+  if (appliedAt === null) {
+    throw new ValidationError("appliedAt cannot be empty");
+  }
+  const data = {
+    company: partial && body.company === undefined ? undefined : requiredText(body.company, "company", 200),
+    role: partial && body.role === undefined ? undefined : requiredText(body.role, "role", 200),
+    status: parseStatus(body.status),
+    jobUrl: optionalUrl(body.jobUrl, "jobUrl"),
+    location: optionalText(body.location, "location", 200),
+    salary: optionalText(body.salary, "salary", 100),
+    jobDescription: optionalText(body.jobDescription, "jobDescription", 50_000),
+    appliedAt: appliedAt ?? undefined,
+    deadline: optionalDate(body.deadline, "deadline"),
+    followUpAt: optionalDate(body.followUpAt, "followUpAt"),
+  };
+  return data;
+}
+
 router.use(auth);
 
 router.get("/", asyncHandler(async (req, res) => {
   const applications = await prisma.application.findMany({
     where: { userId: req.userId },
     orderBy: { createdAt: "desc" },
+    // Past statuses let the dashboard count e.g. "reached interview" even if
+    // the application was later rejected.
+    include: { statusHistory: { select: { newStatus: true } } },
   });
   res.json(applications);
 }));
 
 router.post("/", asyncHandler(async (req, res) => {
-  const { company, role, jobUrl, deadline, status } = req.body ?? {};
-
-  if (typeof company !== "string" || !company || typeof role !== "string" || !role) {
-    return res.status(400).json({ error: "company and role are required" });
-  }
-  if (status !== undefined && !VALID_STATUSES.includes(status)) {
-    return res.status(400).json({ error: `status must be one of: ${VALID_STATUSES.join(", ")}` });
-  }
+  const data = parseApplicationInput(req.body ?? {}, false);
 
   const application = await prisma.application.create({
-    data: {
-      userId: req.userId!,
-      company,
-      role,
-      jobUrl: jobUrl ?? null,
-      deadline: deadline ? new Date(deadline) : null,
-      ...(status ? { status } : {}),
-    },
+    data: { ...data, company: data.company!, role: data.role!, userId: req.userId! },
   });
 
   res.status(201).json(application);
@@ -74,27 +100,16 @@ router.patch("/:id", asyncHandler(async (req, res) => {
     return res.status(404).json({ error: "Application not found" });
   }
 
-  const { company, role, status, jobUrl, deadline } = req.body ?? {};
-
-  if (status !== undefined && !VALID_STATUSES.includes(status)) {
-    return res.status(400).json({ error: `status must be one of: ${VALID_STATUSES.join(", ")}` });
-  }
-
-  const data: Record<string, unknown> = {};
-  if (company !== undefined) data.company = company;
-  if (role !== undefined) data.role = role;
-  if (jobUrl !== undefined) data.jobUrl = jobUrl;
-  if (deadline !== undefined) data.deadline = deadline ? new Date(deadline) : null;
-  if (status !== undefined) data.status = status;
-
-  const statusChanged = status !== undefined && status !== existing.status;
+  const data = parseApplicationInput(req.body ?? {}, true);
+  const newStatus = data.status;
+  const statusChanged = newStatus !== undefined && newStatus !== existing.status;
 
   const [application] = await prisma.$transaction([
     prisma.application.update({ where: { id: existing.id }, data }),
     ...(statusChanged
       ? [
           prisma.statusHistory.create({
-            data: { applicationId: existing.id, oldStatus: existing.status, newStatus: status },
+            data: { applicationId: existing.id, oldStatus: existing.status, newStatus },
           }),
         ]
       : []),

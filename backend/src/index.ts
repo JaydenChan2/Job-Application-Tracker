@@ -5,6 +5,7 @@ import applicationsRouter from "./routes/applications";
 import authRouter from "./routes/auth";
 import contactsRouter from "./routes/contacts";
 import notesRouter from "./routes/notes";
+import { ValidationError } from "./lib/validate";
 
 for (const name of ["DATABASE_URL", "JWT_SECRET"]) {
   if (!process.env[name]) {
@@ -33,7 +34,7 @@ app.use(
     },
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: "200kb" }));
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
@@ -48,6 +49,9 @@ app.use((_req, res) => {
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof ValidationError) {
+    return res.status(400).json({ error: err.message });
+  }
   // Client errors raised by middleware (e.g. malformed JSON body) carry a 4xx status.
   const status = (err as { status?: number })?.status;
   if (typeof status === "number" && status >= 400 && status < 500) {

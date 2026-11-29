@@ -2,6 +2,7 @@ import { Router } from "express";
 import { auth } from "../middleware/auth";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/asyncHandler";
+import { optionalText, optionalUrl, requiredText } from "../lib/validate";
 
 const router = Router();
 
@@ -13,18 +14,14 @@ router.post("/applications/:id/contacts", auth, asyncHandler(async (req, res) =>
     return res.status(404).json({ error: "Application not found" });
   }
 
-  const { name, email, linkedinUrl, relationship } = req.body ?? {};
-  if (typeof name !== "string" || !name || typeof relationship !== "string" || !relationship) {
-    return res.status(400).json({ error: "name and relationship are required" });
-  }
-
+  const body = req.body ?? {};
   const contact = await prisma.contact.create({
     data: {
       applicationId: application.id,
-      name,
-      email: email ?? null,
-      linkedinUrl: linkedinUrl ?? null,
-      relationship,
+      name: requiredText(body.name, "name", 200),
+      relationship: requiredText(body.relationship, "relationship", 100),
+      email: optionalText(body.email, "email", 320) ?? null,
+      linkedinUrl: optionalUrl(body.linkedinUrl, "linkedinUrl") ?? null,
     },
   });
 

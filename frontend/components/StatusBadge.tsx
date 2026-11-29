@@ -23,17 +23,20 @@ export const STATUS_LABELS: Record<Status, string> = {
 export default function StatusBadge({
   status,
   dimmed = false,
+  count,
 }: {
   status: Status;
   dimmed?: boolean;
+  count?: number;
 }) {
   return (
     <span
-      className={`inline-block rounded-full px-3 py-1 text-xs font-medium ${STYLES[status]} ${
+      className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${STYLES[status]} ${
         dimmed ? "opacity-40" : ""
       }`}
     >
       {STATUS_LABELS[status]}
+      {count !== undefined && <span className="ml-1 opacity-70">{count}</span>}
     </span>
   );
 }

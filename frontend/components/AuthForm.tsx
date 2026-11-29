@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api, getErrorMessage } from "@/lib/api";
@@ -11,6 +11,11 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Already logged in? Skip the form.
+  useEffect(() => {
+    if (localStorage.getItem("token")) router.replace("/dashboard");
+  }, [router]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -35,7 +40,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
         <h1 className="mb-1 text-xl font-semibold text-zinc-900">
           {isLogin ? "Log in" : "Create an account"}
         </h1>
-        <p className="mb-6 text-sm text-zinc-500">Track your co-op applications</p>
+        <p className="mb-6 text-sm text-zinc-500">Track your job and co-op applications</p>
         <form onSubmit={handleSubmit} className="flex flex-col gap-3">
           <input
             type="email"

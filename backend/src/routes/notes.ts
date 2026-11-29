@@ -2,6 +2,7 @@ import { Router } from "express";
 import { auth } from "../middleware/auth";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/asyncHandler";
+import { requiredText } from "../lib/validate";
 
 const router = Router();
 
@@ -13,11 +14,7 @@ router.post("/applications/:id/notes", auth, asyncHandler(async (req, res) => {
     return res.status(404).json({ error: "Application not found" });
   }
 
-  const { content } = req.body ?? {};
-  if (typeof content !== "string" || !content) {
-    return res.status(400).json({ error: "content is required" });
-  }
-
+  const content = requiredText(req.body?.content, "content", 10_000);
   const note = await prisma.note.create({
     data: { applicationId: application.id, content },
   });
