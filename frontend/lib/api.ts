@@ -85,6 +85,58 @@ export interface Application {
 /** Shape returned by GET /applications (includes past statuses for stats). */
 export interface ApplicationListItem extends Application {
   statusHistory?: { newStatus: string }[];
+  interviewChance?: PredictionSummary | null;
+}
+
+// ---------- Interview-chance predictor (GET /applications/:id/prediction) ----------
+
+export type Confidence = "low" | "medium" | "high";
+
+export type PredictionSummary =
+  | { state: "estimate"; chance: number; low: number; high: number; confidence: Confidence }
+  | { state: "reached" | "closed" };
+
+export interface PredictionFactor {
+  label: string;
+  detail: string;
+  /** Percentage points (+ helps). */
+  impact: number;
+  /** Odds multiplier (>1 helps). */
+  odds: number;
+}
+
+export type Prediction =
+  | {
+      state: "estimate";
+      chance: number;
+      low: number;
+      high: number;
+      confidence: Confidence;
+      factors: PredictionFactor[];
+      suggestions: { label: string; chance: number }[];
+      basis: {
+        outcomes: number;
+        interviewed: number;
+        hasResume: boolean;
+        hasDescription: boolean;
+        matchScore: number | null;
+        requiredYears: number | null;
+        resumeYears: number | null;
+        roleLevel: "intern" | "entry" | "mid" | "senior";
+        student: boolean;
+        daysWaiting: number | null;
+      };
+    }
+  | { state: "reached"; status: string }
+  | { state: "closed"; status: string };
+
+/** "12%", or "<1%" for tiny chances. */
+export function formatChance(chance: number) {
+  return chance < 1 ? "<1%" : `${Math.round(chance)}%`;
+}
+
+export function chanceTone(chance: number): "green" | "amber" | "red" {
+  return chance >= 25 ? "green" : chance >= 8 ? "amber" : "red";
 }
 
 /** Statuses where the process is still ongoing. */
