@@ -22,6 +22,7 @@
 - ⏰ **Needs attention** — Surfaces follow-ups that are due, deadlines in the next week, and applications with no update in 14+ days
 - 📌 **Application tracking** — Company, role, status, location, salary, job URL, date applied, deadline, and follow-up date, all editable
 - 🎯 **Interview-chance predictor** — Estimates your odds of landing an interview for each application from resume ↔ job-description match, missing key skills, required vs. actual years of experience, role seniority, referrals/recruiter contacts, and how long you've waited. Shows the factors driving it, a likely range, and what would raise it. Starts from typical hiring-funnel rates and recalibrates to your own outcomes (Bayesian logistic regression) as applications get responses — see [`backend/src/lib/predict.ts`](backend/src/lib/predict.ts)
+- ✨ **Job matches** — Finds jobs posted in the last week (adjustable 1–14 days) whose keywords mostly appear on your resume (60% by default, adjustable). Postings come from the public Greenhouse, Lever and Ashby boards of ~80 companies (add any other company by pasting its careers link), not scraped job sites. Also hides roles well above your experience level and ones you already track or dismissed, filters by location/remote, and adds a match to your applications in one click with the full description saved — see [`backend/src/lib/jobBoards.ts`](backend/src/lib/jobBoards.ts)
 - 📄 **Saved job descriptions** — Keep the posting text after it's taken down, for interview prep
 - 🔎 **Search, filter & sort** — By company/role/location, status, recency, date applied, or deadline
 - 📤 **CSV export** — Download the applications currently shown
@@ -176,6 +177,12 @@ Open **http://localhost:3000** in your browser.
 | DELETE | `/contacts/:id`                       | ✅   | Remove a contact                   |
 | POST   | `/applications/:id/notes`             | ✅   | Add a note                         |
 | DELETE | `/notes/:id`                          | ✅   | Remove a note                      |
+| GET    | `/jobs/suggestions`                   | ✅   | Recent postings matching a resume (`resumeId`, `days` 1–14, `minScore`, `location`, `remote`, `level=fit\|any`) |
+| POST   | `/jobs/track`                         | ✅   | Add a suggested posting to your applications (`key`, `resumeId`) |
+| POST   | `/jobs/dismissed`                     | ✅   | Hide a suggested role (`roleKey`); `DELETE` with the same body restores it |
+| GET    | `/jobs/boards`                        | ✅   | Built-in and your added company job boards with load status |
+| POST   | `/jobs/boards`                        | ✅   | Add a Greenhouse/Lever/Ashby careers page (`url`) |
+| DELETE | `/jobs/boards/:id`                    | ✅   | Remove a job board you added       |
 
 Contacts, notes, and status history are returned as part of `GET /applications/:id`. `GET /applications` includes a compact `interviewChance` for each application.
 

@@ -3,7 +3,7 @@
 import { ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, BriefcaseBusiness, LayoutGrid, LogOut, LucideIcon, Plus, Search } from "lucide-react";
+import { Bell, BriefcaseBusiness, LayoutGrid, LogOut, LucideIcon, Plus, Search, Sparkles } from "lucide-react";
 import { cx, IconButton, iconButtonClass } from "./ui";
 
 export interface StatChip {
@@ -98,6 +98,14 @@ export default function AppShell({
         >
           <LayoutGrid className="size-4" />
         </Link>
+        <Link
+          href="/jobs"
+          aria-label="Job matches"
+          title="Job matches"
+          className={iconButtonClass(pathname.startsWith("/jobs"))}
+        >
+          <Sparkles className="size-4" />
+        </Link>
         {addButton}
         <div className="flex-1" />
         <IconButton icon={LogOut} label="Log out" onClick={logout} />
@@ -168,6 +176,9 @@ export default function AppShell({
                 <p className="text-[11px] text-subtle">Job seeker</p>
               </div>
             </div>
+            <Link href="/jobs" aria-label="Job matches" title="Job matches" className={cx(iconButtonClass(pathname.startsWith("/jobs")), "md:hidden")}>
+              <Sparkles className="size-4" />
+            </Link>
             <IconButton icon={LogOut} label="Log out" onClick={logout} className="md:hidden" />
           </div>
 

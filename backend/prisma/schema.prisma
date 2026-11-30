@@ -8,12 +8,14 @@ datasource db {
 }
 
 model User {
-  id           String        @id @default(uuid())
-  email        String        @unique
-  passwordHash String
-  createdAt    DateTime      @default(now())
-  applications Application[]
-  resumes      Resume[]
+  id            String         @id @default(uuid())
+  email         String         @unique
+  passwordHash  String
+  createdAt     DateTime       @default(now())
+  applications  Application[]
+  resumes       Resume[]
+  jobBoards     JobBoard[]
+  dismissedJobs DismissedJob[]
 }
 
 // Resume text extracted from an uploaded PDF/DOCX/TXT. The file itself isn't kept.
@@ -28,6 +30,31 @@ model Resume {
   applications Application[]
 
   @@unique([userId, contentHash])
+}
+
+// A company careers board (Greenhouse / Lever / Ashby) the user wants job
+// suggestions from, in addition to the built-in list.
+model JobBoard {
+  id        String   @id @default(uuid())
+  userId    String
+  provider  String
+  slug      String
+  name      String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider, slug])
+}
+
+// A suggested job the user isn't interested in. jobKey is "company|title"
+// (lowercased) so the same role posted in several locations is hidden at once.
+model DismissedJob {
+  userId    String
+  jobKey    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, jobKey])
 }
 
 model Application {

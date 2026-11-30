@@ -273,12 +273,24 @@ export const MIN_KEYWORDS = 3;
 // Skills mentioned more often in the posting matter more (diminishing returns).
 const weight = (mentions: number) => 1 + Math.log2(mentions);
 
-export function analyzeMatch(resumeText: string, jobDescription: string): MatchAnalysis {
+/** Skills a posting asks for, with how often each is mentioned. */
+export function postingSkills(jobDescription: string): Map<string, number> {
   const jd = normalize(jobDescription);
-  const resume = normalize(resumeText);
-  const wanted = countMentions(jd, jd.toLowerCase());
-  const have = withImplied(countMentions(resume, resume.toLowerCase()));
+  return countMentions(jd, jd.toLowerCase());
+}
 
+/** Skills a resume shows, including ones implied by others (PostgreSQL => SQL). */
+export function resumeSkills(resumeText: string): Set<string> {
+  const resume = normalize(resumeText);
+  return withImplied(countMentions(resume, resume.toLowerCase()));
+}
+
+export function analyzeMatch(resumeText: string, jobDescription: string): MatchAnalysis {
+  return scoreSkills(postingSkills(jobDescription), resumeSkills(resumeText));
+}
+
+/** Score precomputed skill sets (lets callers reuse them across many comparisons). */
+export function scoreSkills(wanted: Map<string, number>, have: Set<string>): MatchAnalysis {
   const ranked = [...wanted.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const weights = new Map(ranked.map(([name, n]) => [name, weight(n)]));
   const matched = ranked.filter(([name]) => have.has(name)).map(([name]) => name);

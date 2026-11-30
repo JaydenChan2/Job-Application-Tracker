@@ -4,9 +4,11 @@ import express, { NextFunction, Request, Response } from "express";
 import applicationsRouter from "./routes/applications";
 import authRouter from "./routes/auth";
 import contactsRouter from "./routes/contacts";
+import jobsRouter from "./routes/jobs";
 import notesRouter from "./routes/notes";
 import resumesRouter from "./routes/resumes";
 import { ValidationError } from "./lib/validate";
+import { warmDefaultBoards } from "./lib/jobBoards";
 
 for (const name of ["DATABASE_URL", "JWT_SECRET"]) {
   if (!process.env[name]) {
@@ -44,6 +46,7 @@ app.get("/health", (_req, res) => res.json({ ok: true }));
 app.use("/auth", authRouter);
 app.use("/applications", applicationsRouter);
 app.use("/resumes", resumesRouter);
+app.use("/jobs", jobsRouter);
 app.use("/", contactsRouter);
 app.use("/", notesRouter);
 
@@ -68,4 +71,6 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 const port = Number(process.env.PORT) || 4000;
 app.listen(port, () => {
   console.log(`Backend listening on port ${port}`);
+  // Pre-load job postings so the first suggestions request is fast.
+  if (process.env.WARM_JOB_BOARDS !== "false") warmDefaultBoards();
 });

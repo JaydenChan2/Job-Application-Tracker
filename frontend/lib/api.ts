@@ -185,3 +185,63 @@ export interface ApplicationDetail extends Application {
   notes: Note[];
   statusHistory: StatusHistoryEntry[];
 }
+
+/* ---------- Job suggestions ---------- */
+
+export type JobSource = "greenhouse" | "lever" | "ashby";
+
+export interface JobSuggestion {
+  /** Posting id, used to track it as an application. */
+  key: string;
+  /** "company|title", used to dismiss the role (all locations). */
+  roleKey: string;
+  company: string;
+  title: string;
+  locations: string[];
+  remote: boolean;
+  url: string;
+  postedAt: string;
+  salary: string | null;
+  employmentType: string | null;
+  level: "intern" | "entry" | "mid" | "senior";
+  requiredYears: number | null;
+  score: number;
+  matchedKeywords: string[];
+  missingKeywords: string[];
+  reasons: string[];
+  /** False when the role looks well above the resume's experience level. */
+  fitsLevel: boolean;
+  source: JobSource;
+}
+
+export interface SuggestionsResponse {
+  resume: { id: string; name: string };
+  profile: { student: boolean; resumeYears: number | null; skills: string[] };
+  stats: {
+    scanned: number;
+    recent: number;
+    alreadyTracked: number;
+    dismissed: number;
+    boards: number;
+    boardsReady: number;
+    boardsLoading: number;
+    boardsFailed: number;
+  };
+  suggestions: JobSuggestion[];
+}
+
+export interface JobBoardInfo {
+  id?: string;
+  provider: JobSource;
+  slug: string;
+  name: string;
+  url: string;
+  state: "ready" | "loading" | "error";
+  postings: number;
+  error: string | null;
+}
+
+export interface JobBoardsResponse {
+  defaults: JobBoardInfo[];
+  custom: JobBoardInfo[];
+}
