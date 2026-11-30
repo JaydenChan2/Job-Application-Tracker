@@ -1,9 +1,10 @@
 import mammoth from "mammoth";
 import { ValidationError } from "./validate";
 
-// pdfjs-dist (Mozilla's PDF.js) is ESM-only. With "module": "CommonJS",
-// TypeScript would compile import() into require(), so go through Function.
-const importEsm = new Function("specifier", "return import(specifier)") as (specifier: string) => Promise<unknown>;
+// pdfjs-dist (Mozilla's PDF.js) is ESM-only. With "module": "CommonJS" this
+// import() compiles to require(), which loads ES modules on Node >= 22.12
+// (pdfjs-dist itself needs >= 22.13). It also works in the test runner, unlike
+// the `new Function("return import()")` trick used before.
 
 interface PdfJs {
   getDocument(params: Record<string, unknown>): {
@@ -19,7 +20,7 @@ let pdfjs: Promise<PdfJs> | undefined;
 const MAX_PDF_PAGES = 15;
 
 async function pdfToText(buffer: Buffer) {
-  pdfjs ??= importEsm("pdfjs-dist/legacy/build/pdf.mjs") as Promise<PdfJs>;
+  pdfjs ??= import("pdfjs-dist/legacy/build/pdf.mjs") as unknown as Promise<PdfJs>;
   const task = (await pdfjs).getDocument({
     data: new Uint8Array(buffer), // copy: pdf.js may detach/transfer the buffer
     isEvalSupported: false, // never evaluate code from the PDF
