@@ -54,6 +54,26 @@ const END = `(?:${DATE}|(present|current|now|today|ongoing))`;
 const RANGE = new RegExp(`${DATE}\\s*(?:-|–|—|to|until)\\s*${END}`, "gi");
 const EDUCATION = /\b(universit|college|bachelor|b\.?\s?sc|b\.?\s?eng|b\.?a\.|master|m\.?sc|ph\.?d|degree|diploma|high school|secondary school|gpa|coursework|major|minor in)/i;
 
+// Job titles: a title between a degree and a date range means the range is the job's.
+const JOB_TITLE = /\b(engineer|developer|programmer|analyst|intern|internship|co-?op|manager|specialist|consultant|assistant|associate|designer|scientist|technician|researcher|lead|officer|coordinator|administrator|representative)\b/gi;
+
+function lastIndex(pattern: RegExp, text: string) {
+  const re = new RegExp(pattern.source, "gi");
+  let last = -1;
+  for (const m of text.matchAll(re)) last = m.index!;
+  return last;
+}
+
+/** Does the date range at [start, end) belong to an education entry rather than a job? */
+function isEducationRange(text: string, start: number, end: number) {
+  const before = text.slice(Math.max(0, start - 120), start);
+  const edu = lastIndex(EDUCATION, before);
+  const job = lastIndex(JOB_TITLE, before);
+  if (edu >= 0 || job >= 0) return edu > job;
+  // Nothing before it: the dates may come first ("2023 – Present  BSc …").
+  return EDUCATION.test(text.slice(end, end + 60));
+}
+
 function monthIndex(name: string | undefined, num: string | undefined, fallback: number) {
   if (name) return MONTHS.indexOf(name.slice(0, 3).toLowerCase());
   if (num) return Math.min(11, Math.max(0, Number(num) - 1));
@@ -66,8 +86,7 @@ export function estimateResumeYears(resume: string, now = new Date()): number | 
   const nowMonths = now.getUTCFullYear() * 12 + now.getUTCMonth();
   const spans: [number, number][] = [];
   for (const m of text.matchAll(RANGE)) {
-    const around = text.slice(Math.max(0, m.index! - 120), m.index! + m[0].length + 60);
-    if (EDUCATION.test(around)) continue;
+    if (isEducationRange(text, m.index!, m.index! + m[0].length)) continue;
     const start = Number(m[3]) * 12 + monthIndex(m[1], m[2], 0);
     const end = m[7] ? nowMonths : Number(m[6]) * 12 + monthIndex(m[4], m[5], 11);
     if (end < start || end > nowMonths + 1 || end - start > 40 * 12) continue;
@@ -113,8 +132,7 @@ export function isStudent(resume: string, now = new Date()): boolean {
   // "2023 – Present" next to a degree.
   for (const m of t.matchAll(RANGE)) {
     if (!m[7]) continue;
-    const around = t.slice(Math.max(0, m.index! - 120), m.index! + m[0].length + 60);
-    if (EDUCATION.test(around)) return true;
+    if (isEducationRange(t, m.index!, m.index! + m[0].length)) return true;
   }
   return false;
 }

@@ -227,6 +227,20 @@ All authenticated routes require an `Authorization: Bearer <token>` header.
 | `npm run prisma:migrate`| Create/apply migrations in development         |
 | `npm run prisma:deploy` | Apply existing migrations in production        |
 | `npm run prisma:generate`| Regenerate Prisma client                      |
+| `npm test`              | Run the test suite (Vitest)                    |
+| `npm run test:coverage` | Run tests with a coverage report               |
+| `npm run typecheck`     | Type-check source, tests and scripts           |
+| `npm run eval:skills`   | Skill-extraction precision/recall on labeled postings |
+| `npm run eval:predictor`| Interview-model accuracy on synthetic data     |
+| `npm run bench`         | Matching pipeline benchmark (offline)          |
+| `npm run bench:live`    | Real scan of the built-in job boards (uses the network) |
+
+### Testing
+
+The backend has unit tests for matching, HTML parsing, job-board fetching (network mocked), resume parsing and the interview model, plus HTTP-level tests of every API route (database mocked with Vitest, requests via Supertest). No database or network is needed. CI runs type checks, tests with coverage, and the skill-extraction evaluation on every push and pull request (`.github/workflows/test.yml`).
+
+- `eval/skill-labels.json` holds 40 hand-labeled job-description snippets, including non-tech roles and false-positive traps ("excel at", "go-to-market", "Series C"). A test fails if precision or recall drops below 95%.
+- `eval:predictor` checks the model-fitting code against synthetic data with known true weights. It shows the fitting works, not how accurate predictions are for real applicants.
 
 ### Frontend (`/frontend`)
 

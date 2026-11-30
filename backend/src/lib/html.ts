@@ -34,7 +34,8 @@ export function htmlToText(html: string) {
     source
       .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, " ")
       .replace(/<li[^>]*>/gi, "\n• ")
-      .replace(/<(br|\/p|\/div|\/h[1-6]|\/li|\/ul|\/ol|\/tr)[^>]*>/gi, "\n")
+      // "</li>" needs no break of its own: the next "<li>" or "</ul>" starts a new line.
+      .replace(/<(br|\/p|\/div|\/h[1-6]|\/ul|\/ol|\/tr)[^>]*>/gi, "\n")
       .replace(/<[^>]+>/g, " ")
   )
     .replace(/[ \t ]+/g, " ")

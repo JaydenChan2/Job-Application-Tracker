@@ -222,9 +222,10 @@ function withImplied(skills: Map<string, number>) {
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Whole-word matcher that treats + # . / as part of a token (so "c++" and
-// ".net" work, and "react" doesn't match inside "reactive").
+// ".net" work, "react" doesn't match inside "reactive", and "js" doesn't match
+// the end of "node.js").
 function aliasPattern(alias: string) {
-  return new RegExp(`(?<![a-z0-9+#])${escapeRegex(alias)}(?![a-z0-9+#]|\\.[a-z0-9])`, "g");
+  return new RegExp(`(?<![a-z0-9+#]|[a-z0-9]\\.)${escapeRegex(alias)}(?![a-z0-9+#]|\\.[a-z0-9])`, "g");
 }
 
 const COMPILED = SKILLS.map(([name, ...aliases]) => ({
