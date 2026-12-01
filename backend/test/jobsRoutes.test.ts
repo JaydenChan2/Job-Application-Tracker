@@ -2,6 +2,7 @@ import jwt from "jsonwebtoken";
 import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Posting } from "../src/lib/jobBoards";
+import { classifyJobType } from "../src/lib/jobType";
 import { postingSkills } from "../src/lib/match";
 import { requiredYears, roleLevel } from "../src/lib/predict";
 
@@ -50,6 +51,7 @@ function posting(p: Partial<Posting> & { title: string; description: string }): 
     employmentType: null,
     version: "1",
     ...p,
+    jobType: p.jobType ?? classifyJobType({ title: p.title, description: p.description }),
     skills: postingSkills(`${p.title}\n${p.description}`),
     requiredYears: requiredYears(p.description),
     level: roleLevel(p.title),
@@ -101,7 +103,7 @@ describe("GET /jobs/suggestions", () => {
     expect((await authed(request(app).get("/jobs/suggestions?resumeId=nope"))).status).toBe(404);
   });
 
-  it.each([["days", "0"], ["days", "15"], ["minScore", "101"], ["days", "abc"]])("rejects %s=%s", async (key, value) => {
+  it.each([["days", "0"], ["days", "15"], ["minScore", "101"], ["days", "abc"], ["types", "internship,remote"]])("rejects %s=%s", async (key, value) => {
     expect((await authed(request(app).get("/jobs/suggestions").query({ [key]: value }))).status).toBe(400);
   });
 
@@ -181,6 +183,22 @@ describe("GET /jobs/suggestions", () => {
     expect((await suggestions({ location: "new york" })).suggestions.map((s) => s.title)).toEqual(["Intern NYC"]);
     expect((await suggestions({ location: "toronto, remote" })).suggestions.map((s) => s.title)).toEqual(["Intern Remote"]);
     expect((await suggestions({ remote: "1" })).suggestions.map((s) => s.title)).toEqual(["Intern Remote"]);
+  });
+
+  it("filters by employment type", async () => {
+    setPostings([
+      posting({ title: "Software Engineering Intern", description: STRONG }),
+      posting({ title: "New Grad Software Engineer", description: STRONG }),
+      posting({ title: "Junior Developer (Contract)", description: STRONG }),
+    ]);
+    const titles = async (types?: string) =>
+      (await suggestions(types ? { types } : {})).suggestions.map((s) => s.title).sort();
+    expect(await titles()).toHaveLength(3);
+    expect(await titles("internship")).toEqual(["Software Engineering Intern"]);
+    expect(await titles("full_time,contract")).toEqual(["Junior Developer (Contract)", "New Grad Software Engineer"]);
+    expect(await titles("part_time")).toEqual([]);
+    const { suggestions: list } = await suggestions({ types: "internship" });
+    expect(list[0]).toMatchObject({ jobType: "internship" });
   });
 
   it("sorts by score, then newest", async () => {

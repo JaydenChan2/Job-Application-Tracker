@@ -10,6 +10,7 @@
 // fetched makes a request wait.
 
 import { htmlToText } from "./html";
+import { classifyJobType, greenhouseTypeLabels, JobType } from "./jobType";
 import { postingSkills } from "./match";
 import { requiredYears, roleLevel, RoleLevel } from "./predict";
 
@@ -35,7 +36,10 @@ export interface Posting {
   postedAt: Date;
   description: string;
   salary: string | null;
+  /** The board's own label, when it has one ("Full-time", "Internship"). */
   employmentType: string | null;
+  /** Normalized type used for filtering. */
+  jobType: JobType;
   // Precomputed once per posting so scoring many postings per request stays cheap.
   skills: Map<string, number>;
   requiredYears: number | null;
@@ -243,7 +247,11 @@ function cutoff(now = Date.now()) {
   return now - MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
 }
 
-type Draft = Omit<Posting, "skills" | "requiredYears" | "level" | "salary"> & { salary?: string | null };
+type Draft = Omit<Posting, "skills" | "requiredYears" | "level" | "salary" | "jobType"> & {
+  salary?: string | null;
+  /** Extra employment-type labels from the board (e.g. Greenhouse custom fields). */
+  typeLabels?: string[];
+};
 
 // The company's own name shouldn't count as a skill ("GitLab" => Git, "MongoDB", "Datadog").
 function withoutCompany(text: string, company: string) {
@@ -251,10 +259,11 @@ function withoutCompany(text: string, company: string) {
   return name ? text.replace(new RegExp(`(?<![\\w+#])${name}(?![\\w+#])`, "gi"), " ") : text;
 }
 
-function finish(d: Draft): Posting {
+function finish({ typeLabels = [], ...d }: Draft): Posting {
   const description = d.description.slice(0, MAX_DESCRIPTION);
   return {
     ...d,
+    jobType: classifyJobType({ title: d.title, labels: [d.employmentType, ...typeLabels], description }),
     description,
     salary: d.salary ?? findSalary(description),
     skills: postingSkills(withoutCompany(`${d.title}\n${description}`, d.company)),
@@ -274,6 +283,7 @@ interface GreenhouseJob {
   location?: { name?: string } | null;
   company_name?: string;
   content?: string;
+  metadata?: { name?: string | null; value?: unknown }[] | null;
 }
 
 async function fetchGreenhouse(board: BoardRef, previous: Map<string, Posting>) {
@@ -318,6 +328,7 @@ async function fetchGreenhouse(board: BoardRef, previous: Map<string, Posting>) 
       postedAt: new Date(job.first_published ?? job.updated_at),
       description: htmlToText(html),
       employmentType: null,
+      typeLabels: greenhouseTypeLabels(job.metadata),
       version: job.updated_at,
     });
   });

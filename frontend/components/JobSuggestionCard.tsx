@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight, Briefcase, Check, DollarSign, EyeOff, Globe, MapPin, Plus } from "lucide-react";
-import { JobSuggestion } from "@/lib/api";
+import { JOB_TYPE_LABELS, JobSuggestion } from "@/lib/api";
 import { CompanyMark } from "./ApplicationCard";
 import { Button, buttonClass, Chip, ProgressBar, Tag, Tone } from "./ui";
 
@@ -62,7 +62,7 @@ export default function JobSuggestionCard({
           </Chip>
         )}
         {job.remote && <Chip icon={Globe}>Remote</Chip>}
-        {job.employmentType && <Chip icon={Briefcase}>{job.employmentType}</Chip>}
+        <Chip icon={Briefcase}>{JOB_TYPE_LABELS[job.jobType]}</Chip>
         {job.salary && <Chip icon={DollarSign}>{job.salary}</Chip>}
       </div>
 

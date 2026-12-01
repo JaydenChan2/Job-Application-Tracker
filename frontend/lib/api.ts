@@ -191,6 +191,15 @@ export interface ApplicationDetail extends Application {
 
 export type JobSource = "greenhouse" | "lever" | "ashby";
 
+export type JobType = "internship" | "full_time" | "part_time" | "contract";
+
+export const JOB_TYPE_LABELS: Record<JobType, string> = {
+  internship: "Internship / Co-op",
+  full_time: "Full-time",
+  part_time: "Part-time",
+  contract: "Contract / Temporary",
+};
+
 export interface JobSuggestion {
   /** Posting id, used to track it as an application. */
   key: string;
@@ -204,6 +213,7 @@ export interface JobSuggestion {
   postedAt: string;
   salary: string | null;
   employmentType: string | null;
+  jobType: JobType;
   level: "intern" | "entry" | "mid" | "senior";
   requiredYears: number | null;
   score: number;

@@ -15,6 +15,7 @@ import {
   Posting,
   Provider,
 } from "../lib/jobBoards";
+import { JOB_TYPES, JobType } from "../lib/jobType";
 import { matchResume, resumeSkills, scoreSkills } from "../lib/match";
 import { estimateResumeYears, isStudent } from "../lib/predict";
 import { optionalText, requiredText, ValidationError } from "../lib/validate";
@@ -97,7 +98,8 @@ async function userBoards(userId: string): Promise<BoardRef[]> {
  *
  * Query: resumeId (default: newest resume), days (1-14, default 7),
  * minScore (0-100, default 60), location (comma-separated, any match),
- * remote=1, level=fit|any (default fit).
+ * remote=1, level=fit|any (default fit), types (comma-separated: internship,
+ * full_time, part_time, contract; default all).
  */
 router.get("/suggestions", asyncHandler(async (req, res) => {
   const userId = req.userId!;
@@ -109,6 +111,16 @@ router.get("/suggestions", asyncHandler(async (req, res) => {
     typeof req.query.location === "string"
       ? req.query.location.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 10)
       : [];
+
+  const types = new Set<JobType>();
+  if (typeof req.query.types === "string" && req.query.types) {
+    for (const t of req.query.types.split(",").map((x) => x.trim())) {
+      if (!JOB_TYPES.includes(t as JobType)) {
+        throw new ValidationError(`types must be a comma-separated list of: ${JOB_TYPES.join(", ")}`);
+      }
+      types.add(t as JobType);
+    }
+  }
 
   const resumeId = typeof req.query.resumeId === "string" && req.query.resumeId ? req.query.resumeId : undefined;
   const resume = await prisma.resume.findFirst({
@@ -154,6 +166,7 @@ router.get("/suggestions", asyncHandler(async (req, res) => {
       counts.dismissed++;
       continue;
     }
+    if (types.size && !types.has(p.jobType)) continue;
     if (!locationMatches(p, terms, remoteOnly)) continue;
     const fit = levelFit(p, profile);
     if (levelMode === "fit" && !fit.ok) {
@@ -196,6 +209,7 @@ router.get("/suggestions", asyncHandler(async (req, res) => {
       postedAt: g.posting.postedAt.toISOString(),
       salary: g.posting.salary,
       employmentType: g.posting.employmentType,
+      jobType: g.posting.jobType,
       level: g.posting.level,
       requiredYears: g.posting.requiredYears,
       score: g.score,
@@ -210,7 +224,7 @@ router.get("/suggestions", asyncHandler(async (req, res) => {
 
   res.json({
     resume: { id: resume.id, name: resume.name },
-    criteria: { days, minScore, remoteOnly, location: terms, level: levelMode },
+    criteria: { days, minScore, remoteOnly, location: terms, level: levelMode, types: [...types] },
     profile: { student: profile.student, resumeYears: profile.years, skills: [...have].sort() },
     stats: {
       ...counts,

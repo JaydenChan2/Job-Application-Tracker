@@ -148,6 +148,21 @@ describe("Greenhouse", () => {
     expect(postings[0].skills.has("Ruby")).toBe(true);
   });
 
+  it("classifies job types from titles and Greenhouse custom fields", async () => {
+    const jb = await load();
+    const jobs = [
+      listJob(1, 1, { title: "Software Engineering Intern" }),
+      listJob(2, 1, { title: "Analyst", metadata: [{ name: "Worker Sub-Type", value: "Fixed Term (Fixed Term)" }] }),
+      listJob(3, 1, { title: "Engineer", metadata: [{ name: "Workplace Type", value: "Remote" }] }),
+    ];
+    mockFetch((url) =>
+      url.pathname === "/v1/boards/acme/jobs" ? { body: { jobs } } : { body: { content: JD } }
+    );
+    const { postings } = await jb.loadPostings([board]);
+    const byId = Object.fromEntries(postings.map((p) => [p.key.split(":")[2], p.jobType]));
+    expect(byId).toEqual({ 1: "internship", 2: "contract", 3: "full_time" });
+  });
+
   it("reports missing boards and rate limiting without throwing", async () => {
     const jb = await load();
     mockFetch((url) => (url.pathname.includes("/limited/") ? { status: 429 } : { status: 404 }));
@@ -203,6 +218,7 @@ describe("Lever", () => {
       remote: true,
       salary: "CAD 30 – 40 per hour wage",
       employmentType: "Internship",
+      jobType: "internship",
       level: "intern",
     });
     expect([...postings[0].skills.keys()].sort()).toEqual(["Kubernetes", "React", "TypeScript"]);
@@ -239,6 +255,7 @@ describe("Ashby", () => {
       remote: true, // a remote location counts even when isRemote is false
       salary: "$150K – $180K",
       employmentType: "Full-time",
+      jobType: "full_time",
       level: "senior",
     });
   });

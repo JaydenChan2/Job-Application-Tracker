@@ -7,6 +7,7 @@ import {
   api,
   Application,
   getErrorMessage,
+  JobType,
   JobSuggestion,
   Resume,
   SuggestionsResponse,
@@ -15,6 +16,7 @@ import { fileToBase64, MAX_RESUME_BYTES, RESUME_ACCEPT } from "@/lib/files";
 import AppShell from "@/components/AppShell";
 import JobBoardsPanel from "@/components/JobBoardsPanel";
 import JobSuggestionCard from "@/components/JobSuggestionCard";
+import JobTypeDropdown from "@/components/JobTypeDropdown";
 import { Button, Callout, Card, CardHeader, cx, FieldLabel, inputClass, Toggle } from "@/components/ui";
 
 type SortKey = "match" | "newest";
@@ -25,10 +27,20 @@ interface Filters {
   location: string;
   remoteOnly: boolean;
   fitOnly: boolean;
+  /** Employment types to show; empty = all. */
+  jobTypes: JobType[];
   sort: SortKey;
 }
 
-const DEFAULT_FILTERS: Filters = { days: 7, minScore: 60, location: "", remoteOnly: false, fitOnly: true, sort: "match" };
+const DEFAULT_FILTERS: Filters = {
+  days: 7,
+  minScore: 60,
+  location: "",
+  remoteOnly: false,
+  fitOnly: true,
+  jobTypes: [],
+  sort: "match",
+};
 const FILTERS_KEY = "jobFilters";
 const DAY_OPTIONS = [1, 3, 7, 14];
 // The server returns everything at or above this; the slider filters further in the browser.
@@ -170,13 +182,14 @@ export default function JobsPage() {
     }
   }
 
-  const visible = useMemo(() => {
+  // Everything except the job-type filter, so the dropdown can show counts per type.
+  const beforeTypeFilter = useMemo(() => {
     if (!data) return [];
     const since = loadedAt - filters.days * 24 * 3_600_000;
     const places = filters.location.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
     const q = search.trim().toLowerCase();
     const hidden = new Set(dismissed.map((j) => j.key));
-    const list = data.suggestions.filter(
+    return data.suggestions.filter(
       (j) =>
         !hidden.has(j.key) &&
         j.score >= filters.minScore &&
@@ -187,10 +200,22 @@ export default function JobsPage() {
           places.some((p) => [...j.locations, j.remote ? "remote" : ""].some((l) => l.toLowerCase().includes(p)))) &&
         (!q || [j.company, j.title, ...j.matchedKeywords].some((f) => f.toLowerCase().includes(q)))
     );
+  }, [data, loadedAt, filters.days, filters.location, filters.minScore, filters.fitOnly, filters.remoteOnly, search, dismissed]);
+
+  const typeCounts = useMemo(() => {
+    const counts: Partial<Record<JobType, number>> = {};
+    for (const j of beforeTypeFilter) counts[j.jobType] = (counts[j.jobType] ?? 0) + 1;
+    return counts;
+  }, [beforeTypeFilter]);
+
+  const visible = useMemo(() => {
+    const list = filters.jobTypes.length
+      ? beforeTypeFilter.filter((j) => filters.jobTypes.includes(j.jobType))
+      : [...beforeTypeFilter];
     return filters.sort === "newest"
       ? list.sort((a, b) => b.postedAt.localeCompare(a.postedAt))
       : list.sort((a, b) => b.score - a.score || b.postedAt.localeCompare(a.postedAt));
-  }, [data, loadedAt, filters, search, dismissed]);
+  }, [beforeTypeFilter, filters.jobTypes, filters.sort]);
 
   const hasResumes = resumes && resumes.length > 0;
 
@@ -202,6 +227,11 @@ export default function JobsPage() {
       actions={
         hasResumes && (
           <>
+            <JobTypeDropdown
+              selected={filters.jobTypes}
+              onChange={(types) => setFilter("jobTypes", types)}
+              counts={data ? typeCounts : undefined}
+            />
             <select
               value={filters.sort}
               onChange={(e) => setFilter("sort", e.target.value as SortKey)}
