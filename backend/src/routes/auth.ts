@@ -3,6 +3,7 @@ import { Router } from "express";
 import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/asyncHandler";
+import { auth } from "../middleware/auth";
 
 const router = Router();
 
@@ -65,6 +66,42 @@ router.post("/login", asyncHandler(async (req, res) => {
 
   const token = signToken(user.id);
   res.json({ token, user: { id: user.id, email: user.email } });
+}));
+
+// The logged-in user's account details and a few totals for the profile page.
+router.get("/me", auth, asyncHandler(async (req, res) => {
+  const user = await prisma.user.findUnique({
+    where: { id: req.userId },
+    select: {
+      id: true,
+      email: true,
+      createdAt: true,
+      _count: { select: { applications: true, resumes: true, jobBoards: true } },
+    },
+  });
+  // The token is valid but the account is gone (deleted): treat as logged out.
+  if (!user) return res.status(401).json({ error: "Account not found" });
+  const { _count, ...account } = user;
+  res.json({ ...account, stats: _count });
+}));
+
+router.post("/password", auth, asyncHandler(async (req, res) => {
+  const currentPassword = req.body?.currentPassword;
+  const newPassword = req.body?.newPassword;
+  if (typeof currentPassword !== "string" || typeof newPassword !== "string" || !currentPassword || !newPassword) {
+    return res.status(400).json({ error: "currentPassword and newPassword are required" });
+  }
+  if (newPassword.length < 8) {
+    return res.status(400).json({ error: "New password must be at least 8 characters" });
+  }
+  const user = await prisma.user.findUnique({ where: { id: req.userId } });
+  if (!user) return res.status(401).json({ error: "Account not found" });
+  if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+    // 400, not 401: a 401 would make the frontend log the user out.
+    return res.status(400).json({ error: "Current password is incorrect" });
+  }
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(newPassword, 10) } });
+  res.status(204).send();
 }));
 
 export default router;

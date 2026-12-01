@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { BellRing, CalendarClock, Route } from "lucide-react";
 import { api, getErrorMessage } from "@/lib/api";
+import { saveSession } from "@/lib/session";
 import { Logo } from "./AppShell";
 import { Button, inputClass } from "./ui";
 
@@ -32,8 +33,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
     setSubmitting(true);
     try {
       const res = await api.post<{ token: string; user: { email: string } }>(`/auth/${mode}`, { email, password });
-      localStorage.setItem("token", res.data.token);
-      localStorage.setItem("email", res.data.user.email);
+      saveSession(res.data.token, res.data.user.email);
       router.push("/dashboard");
     } catch (err) {
       setError(getErrorMessage(err, "Something went wrong"));

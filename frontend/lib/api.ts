@@ -25,6 +25,7 @@ api.interceptors.response.use(
     const isAuthRequest = error.config?.url?.startsWith("/auth/");
     if (error.response?.status === 401 && !isAuthRequest && typeof window !== "undefined") {
       localStorage.removeItem("token");
+      localStorage.removeItem("email");
       window.location.href = "/login";
     }
     return Promise.reject(error);

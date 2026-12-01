@@ -140,6 +140,54 @@ describe("auth", () => {
   });
 });
 
+describe("account", () => {
+  it("returns the logged-in user's details and totals", async () => {
+    const createdAt = new Date("2026-01-15T00:00:00Z");
+    db.user.findUnique.mockResolvedValue({
+      id: USER,
+      email: "me@example.com",
+      createdAt,
+      _count: { applications: 12, resumes: 2, jobBoards: 1 },
+    });
+    const res = await authed(request(app).get("/auth/me"));
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      id: USER,
+      email: "me@example.com",
+      createdAt: createdAt.toISOString(),
+      stats: { applications: 12, resumes: 2, jobBoards: 1 },
+    });
+    expect(db.user.findUnique.mock.calls[0][0].where).toEqual({ id: USER });
+    expect(res.body).not.toHaveProperty("passwordHash");
+  });
+
+  it("requires a login and a still-existing account", async () => {
+    expect((await request(app).get("/auth/me")).status).toBe(401);
+    db.user.findUnique.mockResolvedValue(null);
+    expect((await authed(request(app).get("/auth/me"))).status).toBe(401);
+  });
+
+  it("changes the password when the current one is right", async () => {
+    db.user.findUnique.mockResolvedValue({ id: USER, passwordHash: await bcrypt.hash("old-password", 4) });
+    const res = await authed(request(app).post("/auth/password")).send({ currentPassword: "old-password", newPassword: "new-password" });
+    expect(res.status).toBe(204);
+    const { passwordHash } = db.user.update.mock.calls[0][0].data;
+    expect(await bcrypt.compare("new-password", passwordHash)).toBe(true);
+  });
+
+  it.each([
+    [{ currentPassword: "wrong-password", newPassword: "new-password" }, /incorrect/],
+    [{ currentPassword: "old-password", newPassword: "short" }, /at least 8/],
+    [{ newPassword: "new-password" }, /required/],
+  ])("rejects bad password changes %j", async (body, message) => {
+    db.user.findUnique.mockResolvedValue({ id: USER, passwordHash: await bcrypt.hash("old-password", 4) });
+    const res = await authed(request(app).post("/auth/password")).send(body);
+    expect(res.status).toBe(400); // never 401, which would log the user out
+    expect(res.body.error).toMatch(message);
+    expect(db.user.update).not.toHaveBeenCalled();
+  });
+});
+
 describe("applications", () => {
   it("lists applications with an interview-chance estimate", async () => {
     db.application.findMany

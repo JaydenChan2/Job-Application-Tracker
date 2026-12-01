@@ -1,25 +1,17 @@
 "use client";
 
-import { ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
+import { ReactNode, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, BriefcaseBusiness, LayoutGrid, LogOut, LucideIcon, Plus, Search, Sparkles } from "lucide-react";
+import { Bell, BriefcaseBusiness, LayoutGrid, LogOut, LucideIcon, Plus, Search, Sparkles, UserRound } from "lucide-react";
+import { clearSession } from "@/lib/session";
+import AccountMenu from "./AccountMenu";
 import { cx, IconButton, iconButtonClass } from "./ui";
 
 export interface StatChip {
   icon: LucideIcon;
   label: string;
   value: ReactNode;
-}
-
-// The email saved at login, read without causing a hydration mismatch.
-const subscribe = () => () => {};
-function useEmail() {
-  return useSyncExternalStore(
-    subscribe,
-    () => localStorage.getItem("email"),
-    () => null
-  );
 }
 
 export function Logo({ className }: { className?: string }) {
@@ -53,7 +45,6 @@ export default function AppShell({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const email = useEmail();
   const searchRef = useRef<HTMLInputElement>(null);
 
   // ⌘K / Ctrl+K focuses search.
@@ -69,8 +60,7 @@ export default function AppShell({
   }, []);
 
   function logout() {
-    localStorage.removeItem("token");
-    localStorage.removeItem("email");
+    clearSession();
     router.push("/login");
   }
 
@@ -108,6 +98,14 @@ export default function AppShell({
         </Link>
         {addButton}
         <div className="flex-1" />
+        <Link
+          href="/profile"
+          aria-label="Profile"
+          title="Profile"
+          className={iconButtonClass(pathname.startsWith("/profile"))}
+        >
+          <UserRound className="size-4" />
+        </Link>
         <IconButton icon={LogOut} label="Log out" onClick={logout} />
       </aside>
 
@@ -167,19 +165,10 @@ export default function AppShell({
             </div>
 
             <div className="hidden h-8 w-px bg-line sm:block" />
-            <div className="flex items-center gap-2.5">
-              <span className="flex size-9 items-center justify-center rounded-full bg-accent/15 text-sm font-semibold text-accent uppercase">
-                {email?.[0] ?? "?"}
-              </span>
-              <div className="hidden leading-tight sm:block">
-                <p className="max-w-40 truncate text-sm font-medium text-fg">{email ?? "Your account"}</p>
-                <p className="text-[11px] text-subtle">Job seeker</p>
-              </div>
-            </div>
+            <AccountMenu />
             <Link href="/jobs" aria-label="Job matches" title="Job matches" className={cx(iconButtonClass(pathname.startsWith("/jobs")), "md:hidden")}>
               <Sparkles className="size-4" />
             </Link>
-            <IconButton icon={LogOut} label="Log out" onClick={logout} className="md:hidden" />
           </div>
 
           {/* Mobile: search + chips get their own row */}
