@@ -11,5 +11,19 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  # Scans company job boards now and every 2 hours. Apply the migrations first.
+  # Start with: docker compose --profile worker up -d
+  worker:
+    profiles: [worker]
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    restart: on-failure
+    depends_on:
+      - postgres
+    environment:
+      SPRING_PROFILES_ACTIVE: schedule
+      DATABASE_URL: postgresql://jobtracker:jobtracker@postgres:5432/jobtracker?sslmode=disable
+
 volumes:
   postgres_data:

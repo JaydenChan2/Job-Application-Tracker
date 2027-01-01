@@ -1,0 +1,57 @@
+spring:
+  application:
+    name: job-tracker-worker
+  main:
+    web-application-type: none
+    banner-mode: off
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Prisma owns the schema (backend/prisma/migrations). The worker only
+      # checks that its entities still match it, and refuses to start if not.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc.batch_size: 50
+        order_inserts: true
+        order_updates: true
+
+logging:
+  level:
+    # Startup details, including the database host. Actions logs are public.
+    org.hibernate: warn
+    com.zaxxer.hikari: warn
+
+worker:
+  # Same format as the API's DATABASE_URL (postgresql://user:password@host/db).
+  database-url: ${DATABASE_URL:}
+  max-age: 14d
+  request-timeout: 60s
+  max-attempts: 4
+  # Limits apply per provider, because that's who rate-limits us.
+  providers:
+    greenhouse:
+      base-url: https://boards-api.greenhouse.io
+      max-concurrent: 4
+      min-interval: 250ms
+    lever:
+      base-url: https://api.lever.co
+      max-concurrent: 2
+      min-interval: 500ms
+    ashby:
+      base-url: https://api.ashbyhq.com
+      max-concurrent: 2
+      min-interval: 500ms
+
+---
+# Long-running mode for local use and Docker: scan now, then on an interval.
+# Without this profile the worker scans once and exits.
+spring:
+  config:
+    activate:
+      on-profile: schedule
+  main:
+    keep-alive: true
+
+worker:
+  scan-interval: 2h

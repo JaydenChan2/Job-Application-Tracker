@@ -1,0 +1,35 @@
+name: Scan job boards
+
+# Runs the Java worker once. GitHub may start scheduled runs late, and pauses
+# them after 60 days without activity in the repository.
+on:
+  schedule:
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never two scans at once.
+concurrency:
+  group: scan-jobs
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      - run: ./mvnw -q -B -DskipTests package
+      - run: java -jar target/worker.jar
+        env:
+          # The same connection string as the API (Supabase session pooler).
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
