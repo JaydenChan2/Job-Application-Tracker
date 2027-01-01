@@ -19,7 +19,7 @@ function BoardRow({ board, onRemove }: { board: JobBoardInfo; onRemove?: () => v
         {board.name}
       </a>
       <span className="shrink-0 text-xs text-subtle">
-        {board.state === "error" ? "Unavailable" : board.state === "loading" ? "Loading…" : `${board.postings} recent`}
+        {board.state === "error" ? "Unavailable" : board.state === "loading" ? "Scans soon" : `${board.postings} recent`}
       </span>
       {onRemove && <IconButton icon={Trash2} label={`Remove ${board.name}`} onClick={onRemove} className="size-8" />}
     </li>

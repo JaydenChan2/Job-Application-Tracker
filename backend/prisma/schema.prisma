@@ -57,6 +57,49 @@ model DismissedJob {
   @@id([userId, jobKey])
 }
 
+// A recent job posting from a company board. Written only by the Java worker
+// (worker/), read by the API. Columns are snake_case to suit Hibernate, which
+// validates its entities against these tables but never changes them.
+model JobPosting {
+  /// provider:slug:id
+  key            String   @id
+  boardKey       String   @map("board_key")
+  provider       String
+  boardSlug      String   @map("board_slug")
+  company        String
+  title          String
+  location       String?
+  remote         Boolean
+  url            String
+  postedAt       DateTime @map("posted_at") @db.Timestamptz(3)
+  description    String
+  salary         String?
+  /// The board's own label, when it has one ("Full-time", "Internship").
+  employmentType String?  @map("employment_type")
+  /// Other fields that hint at the type (Greenhouse custom fields).
+  typeLabels     String[] @default([]) @map("type_labels")
+  /// Provider's last-modified marker; lets the worker skip unchanged postings.
+  version        String
+  /// Bumped only when the row's content changes, so the API knows what to re-analyze.
+  updatedAt      DateTime @map("updated_at") @db.Timestamptz(3)
+
+  @@index([boardKey])
+  @@map("job_posting")
+}
+
+// Outcome of the latest scan of each company board. Also written by the worker.
+model BoardScan {
+  /// provider:slug, lowercased
+  boardKey     String    @id @map("board_key")
+  /// Last successful scan; kept when a later scan fails.
+  fetchedAt    DateTime? @map("fetched_at") @db.Timestamptz(3)
+  failedAt     DateTime? @map("failed_at") @db.Timestamptz(3)
+  error        String?
+  postingCount Int       @default(0) @map("posting_count")
+
+  @@map("board_scan")
+}
+
 model Application {
   id              String          @id @default(uuid())
   userId          String

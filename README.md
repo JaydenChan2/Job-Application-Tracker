@@ -22,7 +22,7 @@
 - ⏰ **Needs attention** — Surfaces follow-ups that are due, deadlines in the next week, and applications with no update in 14+ days
 - 📌 **Application tracking** — Company, role, status, location, salary, job URL, date applied, deadline, and follow-up date, all editable
 - 🎯 **Interview-chance predictor** — Estimates your odds of landing an interview for each application from resume ↔ job-description match, missing key skills, required vs. actual years of experience, role seniority, referrals/recruiter contacts, and how long you've waited. Shows the factors driving it, a likely range, and what would raise it. Starts from typical hiring-funnel rates and recalibrates to your own outcomes (Bayesian logistic regression) as applications get responses — see [`backend/src/lib/predict.ts`](backend/src/lib/predict.ts)
-- ✨ **Job matches** — Finds jobs posted in the last week (adjustable 1–14 days) whose keywords mostly appear on your resume (60% by default, adjustable). Postings come from the public Greenhouse, Lever and Ashby boards of ~80 companies (add any other company by pasting its careers link), not scraped job sites. Also hides roles well above your experience level and ones you already track or dismissed, filters by location/remote, and adds a match to your applications in one click with the full description saved — see [`backend/src/lib/jobBoards.ts`](backend/src/lib/jobBoards.ts)
+- ✨ **Job matches** — Finds jobs posted in the last week (adjustable 1–14 days) whose keywords mostly appear on your resume (60% by default, adjustable). Postings come from the public Greenhouse, Lever and Ashby boards of ~80 companies (add any other company by pasting its careers link), not scraped job sites. Also hides roles well above your experience level and ones you already track or dismissed, filters by location/remote, and adds a match to your applications in one click with the full description saved. A scheduled Java worker collects the postings — see [`worker/`](worker/)
 - 📄 **Saved job descriptions** — Keep the posting text after it's taken down, for interview prep
 - 🔎 **Search, filter & sort** — By company/role/location, status, recency, date applied, or deadline
 - 📤 **CSV export** — Download the applications currently shown
@@ -39,6 +39,7 @@
 Job-Application-Tracker/
 ├── frontend/          # Next.js 16 + React 19 + Tailwind CSS + TypeScript
 ├── backend/           # Express + Prisma ORM + PostgreSQL + TypeScript
+├── worker/            # Spring Boot job that scans company job boards into PostgreSQL
 ├── extension/         # Chrome extension that saves applications automatically
 └── docker-compose.yml # PostgreSQL database (containerized)
 ```
@@ -49,8 +50,23 @@ Job-Application-Tracker/
 |------------|-----------------------------------------------|
 | Frontend   | Next.js 16, React 19, Tailwind CSS 4, Axios, Lucide icons |
 | Backend    | Node.js, Express 4, TypeScript, tsx           |
+| Worker     | Java 25, Spring Boot 4, JPA/Hibernate, JUnit 5, Testcontainers |
 | Database   | PostgreSQL 16 (Docker), Prisma ORM 5          |
 | Auth       | JSON Web Tokens (JWT), bcrypt                 |
+
+### Job-board worker
+
+```
+GitHub Actions (every 2 h) ─> worker ─> Greenhouse / Lever / Ashby APIs
+                                │
+                                v
+                            PostgreSQL ─> API ─> matches for your resume
+```
+
+- **Why it's separate:** the API used to scan the boards itself and keep the results in memory, so every restart lost them and the next visitor waited for a full scan. Now they're in PostgreSQL, and the API only reads.
+- **Who owns what:** the worker fetches, normalizes and stores postings. Skill extraction and matching stay in the API, because resumes go through the same code. Prisma owns the schema; Hibernate only validates against it, and the worker's tests run on the real Prisma migrations.
+- **Being a polite client:** each provider has its own concurrency limit and minimum gap between requests. A 429 pauses every request to that provider, and `Retry-After` is respected. Greenhouse descriptions are downloaded only for new or edited postings.
+- **When something breaks:** each board is saved in its own transaction. A board that fails keeps its last good postings.
 
 ---
 
@@ -63,6 +79,9 @@ User
       ├── Contact       (name, email, linkedinUrl, relationship)
       ├── Note          (content, createdAt)
       └── StatusHistory (oldStatus, newStatus, changedAt)
+
+JobPosting  (company, title, location, url, postedAt, description, …)   written by the worker
+BoardScan   (boardKey, fetchedAt, failedAt, error, postingCount)        written by the worker
 ```
 
 **Application statuses:** `applied` · `oa` · `phone_screen` · `interview` · `offer` · `rejected` · `withdrawn`
@@ -161,6 +180,22 @@ Open **http://localhost:3000** in your browser.
 
 ---
 
+### 7. Load Job Postings
+
+Job matches stay empty until the worker has run. With Java 25 installed, from the repository root:
+
+```bash
+cd worker
+./mvnw -DskipTests package
+DATABASE_URL="postgresql://jobtracker:jobtracker@localhost:5432/jobtracker" java -jar target/worker.jar
+```
+
+This scans once and exits. To keep scanning every 2 hours, add `--spring.profiles.active=schedule`, or use Docker instead of Java: `docker compose --profile worker up -d`.
+
+In production, [`scan-jobs.yml`](.github/workflows/scan-jobs.yml) runs the worker every 2 hours. It needs a repository secret named `DATABASE_URL` with the same value the API uses.
+
+---
+
 ## 📡 API Reference
 
 | Method | Endpoint                              | Auth | Description                        |
@@ -233,11 +268,13 @@ All authenticated routes require an `Authorization: Bearer <token>` header.
 | `npm run eval:skills`   | Skill-extraction precision/recall on labeled postings |
 | `npm run eval:predictor`| Interview-model accuracy on synthetic data     |
 | `npm run bench`         | Matching pipeline benchmark (offline)          |
-| `npm run bench:live`    | Real scan of the built-in job boards (uses the network) |
+| `npm run bench:postings`| Time to load stored postings after a restart (run the worker first) |
 
 ### Testing
 
-The backend has unit tests for matching, HTML parsing, job-board fetching (network mocked), resume parsing and the interview model, plus HTTP-level tests of every API route (database mocked with Vitest, requests via Supertest). No database or network is needed. CI runs type checks, tests with coverage, and the skill-extraction evaluation on every push and pull request (`.github/workflows/test.yml`).
+The backend has unit tests for matching, reading stored postings, resume parsing and the interview model, plus HTTP-level tests of every API route (database mocked with Vitest, requests via Supertest). No database or network is needed. CI runs type checks, tests with coverage, and the skill-extraction evaluation on every push and pull request (`.github/workflows/test.yml`).
+
+The worker's tests (`cd worker && ./mvnw verify`) cover rate limiting, retries, each provider's format, and full scans against a real PostgreSQL. They start one in Docker; without Docker, set `TEST_DATABASE_URL=postgresql://user:password@localhost:5432/db` and they use a temporary schema there.
 
 - `eval/skill-labels.json` holds 40 hand-labeled job-description snippets, including non-tech roles and false-positive traps ("excel at", "go-to-market", "Series C"). A test fails if precision or recall drops below 95%.
 - `eval:predictor` checks the model-fitting code against synthetic data with known true weights. It shows the fitting works, not how accurate predictions are for real applicants.

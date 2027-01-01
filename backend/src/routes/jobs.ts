@@ -5,6 +5,7 @@ import { prisma } from "../lib/prisma";
 import {
   BoardRef,
   boardKey,
+  boardStatuses,
   boardUrl,
   checkBoard,
   DEFAULT_BOARDS,
@@ -243,7 +244,7 @@ router.post("/track", asyncHandler(async (req, res) => {
   const userId = req.userId!;
   const key = requiredText(req.body?.key, "key", 500);
   const resumeId = optionalText(req.body?.resumeId, "resumeId", 100);
-  const posting = findPosting(key);
+  const posting = await findPosting(key);
   if (!posting) {
     return res.status(410).json({ error: "That posting is no longer available. Refresh suggestions and try again." });
   }
@@ -297,10 +298,10 @@ router.delete("/dismissed/all", asyncHandler(async (req, res) => {
 
 router.get("/boards", asyncHandler(async (req, res) => {
   const custom = await prisma.jobBoard.findMany({ where: { userId: req.userId }, orderBy: { createdAt: "asc" } });
-  const { boards } = await loadPostings(
-    [...DEFAULT_BOARDS, ...custom.map((b) => ({ provider: b.provider as Provider, slug: b.slug, name: b.name }))],
-    { maxWaitMs: 0 }
-  );
+  const boards = await boardStatuses([
+    ...DEFAULT_BOARDS,
+    ...custom.map((b) => ({ provider: b.provider as Provider, slug: b.slug, name: b.name })),
+  ]);
   const statusByKey = new Map(boards.map((b) => [boardKey(b), b]));
   const describe = (b: BoardRef) => {
     const s = statusByKey.get(boardKey(b));
@@ -332,13 +333,15 @@ router.post("/boards", asyncHandler(async (req, res) => {
 
   const givenName = optionalText(req.body?.name, "name", 100);
   const fallbackName = parsed.slug.replace(/[-_.]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  const { status, company } = await checkBoard({ ...parsed, name: givenName ?? fallbackName });
-  if (status.state === "error") {
-    throw new ValidationError(`Couldn't load ${boardUrl(parsed)}: ${status.error}`);
+  const { error, company } = await checkBoard(parsed);
+  if (error) {
+    throw new ValidationError(`Couldn't load ${boardUrl(parsed)}: ${error}`);
   }
   const board = await prisma.jobBoard.create({
     data: { userId, provider: parsed.provider, slug: parsed.slug, name: givenName ?? company ?? fallbackName },
   });
+  // Usually "loading" until the next scan, unless another user already added it.
+  const [status] = await boardStatuses([{ ...parsed, name: board.name }]);
   res.status(201).json({
     id: board.id,
     provider: board.provider,
@@ -347,7 +350,7 @@ router.post("/boards", asyncHandler(async (req, res) => {
     url: boardUrl(parsed),
     state: status.state,
     postings: status.postings,
-    error: null,
+    error: status.error,
   });
 }));
 

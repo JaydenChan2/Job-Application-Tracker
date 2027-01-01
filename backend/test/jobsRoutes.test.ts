@@ -16,7 +16,7 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("../src/lib/prisma", () => ({ prisma: db }));
 
-const boards = vi.hoisted(() => ({ loadPostings: vi.fn(), findPosting: vi.fn(), checkBoard: vi.fn() }));
+const boards = vi.hoisted(() => ({ loadPostings: vi.fn(), boardStatuses: vi.fn(), findPosting: vi.fn(), checkBoard: vi.fn() }));
 vi.mock("../src/lib/jobBoards", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/jobBoards")>()),
   ...boards,
@@ -36,12 +36,11 @@ const STUDENT_RESUME =
   "Python, TypeScript, React, Node.js, PostgreSQL, Docker, AWS, Git, Linux, REST APIs, Jest.";
 
 let n = 0;
-function posting(p: Partial<Posting> & { title: string; description: string }): Posting {
+function posting(p: Partial<Posting> & { title: string; description: string }): Posting & { description: string } {
   const company = p.company ?? "Acme";
   return {
     key: p.key ?? `greenhouse:acme:${++n}`,
     provider: "greenhouse",
-    boardSlug: "acme",
     company,
     location: "Toronto, ON",
     remote: false,
@@ -49,7 +48,7 @@ function posting(p: Partial<Posting> & { title: string; description: string }): 
     postedAt: new Date(Date.now() - DAY),
     salary: null,
     employmentType: null,
-    version: "1",
+    updatedAt: new Date(),
     ...p,
     jobType: p.jobType ?? classifyJobType({ title: p.title, description: p.description }),
     skills: postingSkills(`${p.title}\n${p.description}`),
@@ -213,13 +212,13 @@ describe("GET /jobs/suggestions", () => {
 
 describe("POST /jobs/track", () => {
   it("410s when the posting is gone", async () => {
-    boards.findPosting.mockReturnValue(null);
+    boards.findPosting.mockResolvedValue(null);
     expect((await authed(request(app).post("/jobs/track").send({ key: "x" }))).status).toBe(410);
   });
 
   it("creates an application with the full description and match", async () => {
     const p = posting({ title: "Intern", description: STRONG, salary: "$30/hr" });
-    boards.findPosting.mockReturnValue(p);
+    boards.findPosting.mockResolvedValue(p);
     db.application.create.mockImplementation(async ({ data }) => ({ id: "app-1", ...data }));
 
     const res = await authed(request(app).post("/jobs/track").send({ key: p.key, resumeId: "r1" }));
@@ -239,7 +238,7 @@ describe("POST /jobs/track", () => {
   });
 
   it("rejects a resume that isn't the user's", async () => {
-    boards.findPosting.mockReturnValue(posting({ title: "Intern", description: STRONG }));
+    boards.findPosting.mockResolvedValue(posting({ title: "Intern", description: STRONG }));
     db.resume.findFirst.mockResolvedValue(null);
     expect((await authed(request(app).post("/jobs/track").send({ key: "k", resumeId: "other" }))).status).toBe(400);
   });
@@ -274,7 +273,7 @@ describe("job boards", () => {
 
   it("rejects boards that can't be loaded", async () => {
     db.jobBoard.findFirst.mockResolvedValue(null);
-    boards.checkBoard.mockResolvedValue({ status: { state: "error", error: "No public job board found" }, company: null });
+    boards.checkBoard.mockResolvedValue({ error: "No public job board found", company: null });
     const res = await authed(request(app).post("/jobs/boards").send({ url: "jobs.lever.co/acme" }));
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/No public job board found/);
@@ -282,13 +281,14 @@ describe("job boards", () => {
 
   it("adds a board with the company's real name and doesn't leak the user id", async () => {
     db.jobBoard.findFirst.mockResolvedValue(null);
-    boards.checkBoard.mockResolvedValue({ status: { state: "ready", postings: 4, error: null }, company: "Acme Corp" });
+    boards.checkBoard.mockResolvedValue({ error: null, company: "Acme Corp" });
+    boards.boardStatuses.mockResolvedValue([{ state: "loading", postings: 0, error: null }]);
     db.jobBoard.create.mockImplementation(async ({ data }) => ({ id: "b1", createdAt: new Date(), ...data }));
 
     const res = await authed(request(app).post("/jobs/boards").send({ url: "https://boards.greenhouse.io/acme" }));
 
     expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ name: "Acme Corp", provider: "greenhouse", slug: "acme", postings: 4 });
+    expect(res.body).toMatchObject({ name: "Acme Corp", provider: "greenhouse", slug: "acme", state: "loading", postings: 0 });
     expect(res.body).not.toHaveProperty("userId");
   });
 

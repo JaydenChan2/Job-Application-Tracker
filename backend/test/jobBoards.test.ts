@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { daysAgo, mockFetch } from "./helpers/fetchMock";
+import { mockFetch } from "./helpers/fetchMock";
+
+const db = vi.hoisted(() => ({
+  boardScan: { findMany: vi.fn() },
+  jobPosting: { findMany: vi.fn(), findUnique: vi.fn() },
+}));
+vi.mock("../src/lib/prisma", () => ({ prisma: db }));
 
 type JobBoards = typeof import("../src/lib/jobBoards");
-
-const NOW = new Date("2026-11-30T12:00:00Z").getTime();
-const GH = "https://boards-api.greenhouse.io/v1/boards";
-const JD = "<p>We use Python, Docker, PostgreSQL and AWS.</p><ul><li>3+ years of experience</li></ul>";
 
 // The module keeps a cache, so each test gets a fresh copy.
 async function load(): Promise<JobBoards> {
@@ -13,15 +15,8 @@ async function load(): Promise<JobBoards> {
   return import("../src/lib/jobBoards");
 }
 
-beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(NOW);
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
+beforeEach(() => vi.clearAllMocks());
+afterEach(() => vi.unstubAllGlobals());
 
 describe("parseBoardInput", () => {
   let jb: JobBoards;
@@ -68,208 +63,176 @@ describe("default boards", () => {
   });
 });
 
-describe("Greenhouse", () => {
-  const board = { provider: "greenhouse" as const, slug: "acme", name: "Acme" };
-  const listJob = (id: number, days: number, extra: object = {}) => ({
-    id,
-    title: `Team ${id} Software Engineer`,
-    absolute_url: `https://acme.com/jobs/${id}`,
-    updated_at: daysAgo(days, NOW),
-    first_published: daysAgo(days, NOW),
-    location: { name: "Toronto, ON" },
-    company_name: "Acme Corp",
-    ...extra,
+// ---- Reading what the worker stored ----
+
+const SCAN_1 = new Date("2026-11-30T10:00:00Z");
+const SCAN_2 = new Date("2026-11-30T12:00:00Z");
+const acme = { provider: "lever" as const, slug: "Acme", name: "Acme" };
+
+const scan = (fetchedAt: Date | null, extra: object = {}) => ({
+  boardKey: "lever:acme",
+  fetchedAt,
+  failedAt: null,
+  error: null,
+  postingCount: 1,
+  ...extra,
+});
+
+const row = (id: string, extra: object = {}) => ({
+  key: `lever:acme:${id}`,
+  boardKey: "lever:acme",
+  provider: "lever",
+  boardSlug: "Acme",
+  company: "Acme",
+  title: "Software Engineer",
+  location: "Toronto",
+  remote: false,
+  url: `https://jobs.lever.co/acme/${id}`,
+  postedAt: SCAN_1,
+  description: "Python, Docker, PostgreSQL and AWS. 3+ years of experience.",
+  salary: null,
+  employmentType: null,
+  typeLabels: [] as string[],
+  version: "1",
+  updatedAt: SCAN_1,
+  ...extra,
+});
+
+/** Answers the module's queries from a list of rows; returns the keys whose full rows were read. */
+function store(rows: ReturnType<typeof row>[]) {
+  const read: string[] = [];
+  db.jobPosting.findMany.mockImplementation(async ({ where }: { where: { boardKey?: { in: string[] }; key?: { in: string[] } } }) => {
+    if (where.boardKey) return rows.filter((r) => where.boardKey!.in.includes(r.boardKey));
+    read.push(...where.key!.in);
+    return rows.filter((r) => where.key!.in.includes(r.key));
+  });
+  return read;
+}
+
+describe("loadPostings", () => {
+  it("analyzes stored postings", async () => {
+    const jb = await load();
+    db.boardScan.findMany.mockResolvedValue([scan(SCAN_1)]);
+    store([row("1")]);
+
+    const { postings, boards } = await jb.loadPostings([acme]);
+
+    expect(postings[0]).toMatchObject({ key: "lever:acme:1", requiredYears: 3, level: "mid", jobType: "full_time" });
+    expect([...postings[0].skills.keys()].sort()).toEqual(["AWS", "Docker", "PostgreSQL", "Python"]);
+    expect(boards).toEqual([{ ...acme, state: "ready", postings: 1, fetchedAt: SCAN_1.toISOString(), error: null }]);
   });
 
-  it("keeps only jobs from the last 14 days and fetches few descriptions individually", async () => {
+  it("classifies job types from the title, the board's label and its custom fields", async () => {
     const jb = await load();
-    const jobs = [listJob(1, 2), listJob(2, 30), listJob(3, 13)];
-    const calls = mockFetch((url) => {
-      if (url.pathname === "/v1/boards/acme/jobs") return { body: { jobs } };
-      const id = Number(url.pathname.split("/").pop());
-      return { body: { ...jobs.find((j) => j.id === id), content: JD.replace(/</g, "&lt;").replace(/>/g, "&gt;") } };
-    });
-
-    const { postings, boards } = await jb.loadPostings([board]);
-
-    expect(postings.map((p) => p.title).sort()).toEqual(["Team 1 Software Engineer", "Team 3 Software Engineer"]);
-    expect(calls).toHaveLength(3); // list + 2 recent jobs
-    expect(boards[0]).toMatchObject({ state: "ready", postings: 2, error: null });
-
-    const p = postings.find((x) => x.key === "greenhouse:acme:1")!;
-    expect(p).toMatchObject({ company: "Acme Corp", location: "Toronto, ON", remote: false, requiredYears: 3, level: "mid" });
-    expect(p.description).toContain("• 3+ years of experience");
-    expect([...p.skills.keys()].sort()).toEqual(["AWS", "Docker", "PostgreSQL", "Python"]);
-  });
-
-  it("uses one bulk request instead of many single-job requests", async () => {
-    const jb = await load();
-    const jobs = Array.from({ length: 40 }, (_, i) => listJob(i + 1, 1));
-    const calls = mockFetch((url) =>
-      url.pathname === "/v1/boards/acme/jobs"
-        ? { body: { jobs: url.searchParams.get("content") ? jobs.map((j) => ({ ...j, content: JD })) : jobs } }
-        : undefined
-    );
-
-    const { postings } = await jb.loadPostings([board]);
-
-    expect(postings).toHaveLength(40);
-    expect(calls).toEqual([`${GH}/acme/jobs`, `${GH}/acme/jobs?content=true`]);
-  });
-
-  it("reuses unchanged postings on refresh (one request) and serves stale data meanwhile", async () => {
-    const jb = await load();
-    const jobs = Array.from({ length: 10 }, (_, i) => listJob(i + 1, 1));
-    const calls = mockFetch((url) =>
-      url.pathname === "/v1/boards/acme/jobs"
-        ? { body: { jobs: url.searchParams.get("content") ? jobs.map((j) => ({ ...j, content: JD })) : jobs } }
-        : undefined
-    );
-    await jb.loadPostings([board]);
-    expect(calls).toHaveLength(2);
-
-    vi.setSystemTime(NOW + 3 * 3_600_000); // past the 2h TTL
-    const stale = await jb.loadPostings([board]);
-    expect(stale.postings).toHaveLength(10); // returned without waiting for the refresh
-    await vi.waitFor(() => expect(calls).toHaveLength(3));
-    expect(calls[2]).toBe(`${GH}/acme/jobs`); // list only: nothing changed
+    db.boardScan.findMany.mockResolvedValue([scan(SCAN_1)]);
+    store([
+      row("1", { title: "Software Engineering Intern" }),
+      row("2", { typeLabels: ["Fixed Term (Fixed Term)"] }),
+      row("3", { employmentType: "Part-time" }),
+    ]);
+    const { postings } = await jb.loadPostings([acme]);
+    expect(postings.map((p) => p.jobType)).toEqual(["internship", "contract", "part_time"]);
   });
 
   it("does not count the company's own name as a skill", async () => {
     const jb = await load();
-    const gitlab = { provider: "greenhouse" as const, slug: "gitlab", name: "GitLab" };
-    mockFetch((url) =>
-      url.pathname === "/v1/boards/gitlab/jobs"
-        ? { body: { jobs: [{ ...listJob(1, 1), company_name: "GitLab", content: "Join GitLab. Ruby, Go services, PostgreSQL." }] } }
-        : { body: { ...listJob(1, 1), company_name: "GitLab", content: "Join GitLab. Ruby, Go services, PostgreSQL." } }
-    );
-    const { postings } = await jb.loadPostings([gitlab]);
+    db.boardScan.findMany.mockResolvedValue([scan(SCAN_1)]);
+    store([row("1", { company: "GitLab", description: "Join GitLab. Ruby, Go services, PostgreSQL." })]);
+    const { postings } = await jb.loadPostings([acme]);
     expect(postings[0].skills.has("Git")).toBe(false);
     expect(postings[0].skills.has("Ruby")).toBe(true);
   });
 
-  it("classifies job types from titles and Greenhouse custom fields", async () => {
+  it("doesn't read postings again until there's a new scan", async () => {
     const jb = await load();
-    const jobs = [
-      listJob(1, 1, { title: "Software Engineering Intern" }),
-      listJob(2, 1, { title: "Analyst", metadata: [{ name: "Worker Sub-Type", value: "Fixed Term (Fixed Term)" }] }),
-      listJob(3, 1, { title: "Engineer", metadata: [{ name: "Workplace Type", value: "Remote" }] }),
-    ];
-    mockFetch((url) =>
-      url.pathname === "/v1/boards/acme/jobs" ? { body: { jobs } } : { body: { content: JD } }
-    );
-    const { postings } = await jb.loadPostings([board]);
-    const byId = Object.fromEntries(postings.map((p) => [p.key.split(":")[2], p.jobType]));
-    expect(byId).toEqual({ 1: "internship", 2: "contract", 3: "full_time" });
+    db.boardScan.findMany.mockResolvedValue([scan(SCAN_1)]);
+    store([row("1")]);
+    await jb.loadPostings([acme]);
+    db.jobPosting.findMany.mockClear();
+
+    expect((await jb.loadPostings([acme])).postings).toHaveLength(1);
+    expect(db.jobPosting.findMany).not.toHaveBeenCalled();
   });
 
-  it("reports missing boards and rate limiting without throwing", async () => {
+  it("after a new scan, reads only changed postings and drops removed ones", async () => {
     const jb = await load();
-    mockFetch((url) => (url.pathname.includes("/limited/") ? { status: 429 } : { status: 404 }));
-    const { boards } = await jb.loadPostings([
-      { provider: "greenhouse", slug: "missing", name: "Missing" },
-      { provider: "greenhouse", slug: "limited", name: "Limited" },
-    ]);
-    expect(boards.map((b) => [b.slug, b.state, b.error])).toEqual([
-      ["missing", "error", "No public job board found"],
-      ["limited", "error", "Job board is rate-limiting requests; will retry shortly"],
-    ]);
+    db.boardScan.findMany.mockResolvedValue([scan(SCAN_1)]);
+    store([row("same"), row("edited"), row("removed")]);
+    const before = await jb.loadPostings([acme]);
+
+    db.boardScan.findMany.mockResolvedValue([scan(SCAN_2)]);
+    const read = store([row("same"), row("edited", { title: "Edited", updatedAt: SCAN_2 }), row("new", { updatedAt: SCAN_2 })]);
+    const after = await jb.loadPostings([acme]);
+
+    expect(read.sort()).toEqual(["lever:acme:edited", "lever:acme:new"]);
+    expect(after.postings.map((p) => p.key).sort()).toEqual(["lever:acme:edited", "lever:acme:new", "lever:acme:same"]);
+    expect(after.postings.find((p) => p.key.endsWith("edited"))!.title).toBe("Edited");
+    const same = (list: typeof after) => list.postings.find((p) => p.key.endsWith("same"));
+    expect(same(after)).toBe(same(before));
   });
 
-  it("validates a new board and reports the real company name", async () => {
+  it("analyzes postings once when several requests arrive together", async () => {
     const jb = await load();
-    mockFetch((url) =>
-      url.pathname === "/v1/boards/acme/jobs" ? { body: { jobs: [{ ...listJob(1, 1), content: JD }] } } : { body: { ...listJob(1, 1), content: JD } }
-    );
-    const result = await jb.checkBoard(board);
-    expect(result).toMatchObject({ company: "Acme Corp", status: { state: "ready", postings: 1 } });
-    expect(jb.findPosting("greenhouse:acme:1")?.title).toBe("Team 1 Software Engineer");
-    expect(jb.findPosting("greenhouse:acme:999")).toBeNull();
+    db.boardScan.findMany.mockResolvedValue([scan(SCAN_1)]);
+    const read = store([row("1")]);
+    await Promise.all([jb.loadPostings([acme]), jb.loadPostings([acme]), jb.loadPostings([acme])]);
+    expect(read).toEqual(["lever:acme:1"]);
   });
-});
 
-describe("Lever", () => {
-  it("normalizes postings", async () => {
+  it("recovers after a database error", async () => {
     const jb = await load();
-    mockFetch(() => ({
-      body: [
-        {
-          id: "a1",
-          text: " Software Engineering Intern ",
-          hostedUrl: "https://jobs.lever.co/acme/a1",
-          createdAt: NOW - 86_400_000,
-          workplaceType: "remote",
-          categories: { allLocations: ["Toronto", "Waterloo"], commitment: "Internship" },
-          descriptionPlain: "Build things.",
-          lists: [{ text: "Requirements", content: "<li>TypeScript</li><li>React</li>" }],
-          additionalPlain: "Kubernetes is a plus.",
-          salaryRange: { min: 30, max: 40, currency: "CAD", interval: "per-hour-wage" },
-        },
-        { id: "old", text: "Old job", hostedUrl: "x", createdAt: NOW - 20 * 86_400_000 },
-      ],
-    }));
-    const { postings } = await jb.loadPostings([{ provider: "lever", slug: "acme", name: "Acme" }]);
-    expect(postings).toHaveLength(1);
-    expect(postings[0]).toMatchObject({
-      key: "lever:acme:a1",
-      company: "Acme",
-      title: "Software Engineering Intern",
-      location: "Toronto · Waterloo",
-      remote: true,
-      salary: "CAD 30 – 40 per hour wage",
-      employmentType: "Internship",
-      jobType: "internship",
-      level: "intern",
-    });
-    expect([...postings[0].skills.keys()].sort()).toEqual(["Kubernetes", "React", "TypeScript"]);
+    db.boardScan.findMany.mockResolvedValue([scan(SCAN_1)]);
+    db.jobPosting.findMany.mockRejectedValueOnce(new Error("connection lost"));
+    await expect(jb.loadPostings([acme])).rejects.toThrow("connection lost");
+    store([row("1")]);
+    expect((await jb.loadPostings([acme])).postings).toHaveLength(1);
+  });
+
+  it("only returns postings from the requested boards", async () => {
+    const jb = await load();
+    db.boardScan.findMany.mockResolvedValue([scan(SCAN_1)]);
+    store([row("1")]);
+    await jb.loadPostings([acme]);
+    db.boardScan.findMany.mockResolvedValue([]);
+    expect((await jb.loadPostings([{ ...acme, slug: "other" }])).postings).toEqual([]);
   });
 });
 
-describe("Ashby", () => {
-  it("normalizes postings and skips unlisted ones", async () => {
+describe("boardStatuses", () => {
+  it.each([
+    ["not scanned yet", [], { state: "loading", postings: 0, error: null }],
+    ["never loaded", [scan(null, { error: "No public job board found", postingCount: 0 })], { state: "error", error: "No public job board found" }],
+    ["failed after a good scan", [scan(SCAN_1, { error: "Timed out" })], { state: "ready", postings: 1, error: "Timed out" }],
+  ])("%s", async (_name, scans, expected) => {
     const jb = await load();
-    mockFetch(() => ({
-      body: {
-        jobs: [
-          {
-            id: "j1",
-            title: "Senior Data Engineer",
-            location: "New York",
-            secondaryLocations: [{ location: "Remote (US)" }],
-            isRemote: false,
-            isListed: true,
-            publishedAt: daysAgo(3, NOW),
-            jobUrl: "https://jobs.ashbyhq.com/acme/j1",
-            descriptionPlain: "Spark, Airflow, SQL. Base pay $150,000 - $180,000.",
-            employmentType: "FullTime",
-            compensation: { compensationTierSummary: "$150K – $180K" },
-          },
-          { id: "hidden", title: "Hidden", isListed: false, publishedAt: daysAgo(1, NOW), jobUrl: "x" },
-        ],
-      },
-    }));
-    const { postings } = await jb.loadPostings([{ provider: "ashby", slug: "acme", name: "Acme" }]);
-    expect(postings).toHaveLength(1);
-    expect(postings[0]).toMatchObject({
-      location: "New York · Remote (US)",
-      remote: true, // a remote location counts even when isRemote is false
-      salary: "$150K – $180K",
-      employmentType: "Full-time",
-      jobType: "full_time",
-      level: "senior",
-    });
+    db.boardScan.findMany.mockResolvedValue(scans);
+    expect((await jb.boardStatuses([acme]))[0]).toMatchObject(expected);
+  });
+});
+
+// ---- Checking a board a user adds ----
+
+describe("checkBoard", () => {
+  it("reports Greenhouse's real company name", async () => {
+    const jb = await load();
+    const calls = mockFetch(() => ({ body: { name: "Acme Corp", content: "" } }));
+    expect(await jb.checkBoard({ provider: "greenhouse", slug: "acme" })).toEqual({ error: null, company: "Acme Corp" });
+    expect(calls).toEqual(["https://boards-api.greenhouse.io/v1/boards/acme"]);
   });
 
-  it("finds a salary range in the description when none is given", async () => {
+  it("accepts a Lever board with no openings", async () => {
     const jb = await load();
-    mockFetch(() => ({
-      body: {
-        jobs: [
-          { id: "j", title: "Analyst", publishedAt: daysAgo(1, NOW), jobUrl: "u", descriptionPlain: "Pay: $25.00 - $32.50 per hour. SQL, Excel, Tableau." },
-        ],
-      },
-    }));
-    const { postings } = await jb.loadPostings([{ provider: "ashby", slug: "acme", name: "Acme" }]);
-    expect(postings[0].salary).toBe("$25.00 - $32.50 per hour");
+    mockFetch(() => ({ body: [] }));
+    expect(await jb.checkBoard({ provider: "lever", slug: "acme" })).toEqual({ error: null, company: null });
+  });
+
+  it.each([
+    [404, "No public job board found"],
+    [429, "Job board is rate-limiting requests; try again shortly"],
+    [500, "Couldn't load job board"],
+  ])("explains a %s", async (status, error) => {
+    const jb = await load();
+    mockFetch(() => ({ status }));
+    expect(await jb.checkBoard({ provider: "ashby", slug: "acme" })).toEqual({ error, company: null });
   });
 });

@@ -15,7 +15,7 @@
     "eval:skills": "tsx scripts/evalSkills.ts",
     "eval:predictor": "tsx scripts/evalPredictor.ts",
     "bench": "tsx scripts/bench.ts",
-    "bench:live": "tsx scripts/benchLive.ts",
+    "bench:postings": "tsx scripts/benchPostings.ts",
     "typecheck": "tsc -p tsconfig.test.json"
   },
   "dependencies": {

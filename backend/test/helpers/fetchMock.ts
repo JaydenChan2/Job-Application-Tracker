@@ -22,5 +22,3 @@ export function mockFetch(route: Route) {
   );
   return calls;
 }
-
-export const daysAgo = (days: number, now = Date.now()) => new Date(now - days * 86_400_000).toISOString();
