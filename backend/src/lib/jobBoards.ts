@@ -1,18 +1,15 @@
-// Job postings pulled from companies' public applicant-tracking-system boards.
+// Job postings from companies' public Greenhouse, Lever and Ashby boards.
 //
-// Instead of scraping job sites (brittle and usually against their terms), we
-// read the public JSON APIs that Greenhouse, Lever and Ashby expose for every
-// company careers page. They return the full description and the date each job
-// was published, which is exactly what matching against a resume needs.
-//
-// Boards are cached in memory and shared by every user. A stale board is served
-// as-is while it refreshes in the background; only a board that has never been
-// fetched makes a request wait.
+// The Java worker (worker/) fetches the boards on a schedule and stores recent
+// postings in Postgres. This module reads them, and does the analysis that
+// depends on the matching code (skills, level, job type) once per posting,
+// keeping the result in memory so scoring many postings per request stays cheap.
 
-import { htmlToText } from "./html";
-import { classifyJobType, greenhouseTypeLabels, JobType } from "./jobType";
+import defaultBoards from "../data/default-boards.json";
+import { classifyJobType, JobType } from "./jobType";
 import { postingSkills } from "./match";
 import { requiredYears, roleLevel, RoleLevel } from "./predict";
+import { prisma } from "./prisma";
 
 export const PROVIDERS = ["greenhouse", "lever", "ashby"] as const;
 export type Provider = (typeof PROVIDERS)[number];
@@ -27,127 +24,39 @@ export interface Posting {
   /** Unique across all boards: provider:slug:id */
   key: string;
   provider: Provider;
-  boardSlug: string;
   company: string;
   title: string;
   location: string | null;
   remote: boolean;
   url: string;
   postedAt: Date;
-  description: string;
   salary: string | null;
   /** The board's own label, when it has one ("Full-time", "Internship"). */
   employmentType: string | null;
   /** Normalized type used for filtering. */
   jobType: JobType;
-  // Precomputed once per posting so scoring many postings per request stays cheap.
   skills: Map<string, number>;
   requiredYears: number | null;
   level: RoleLevel;
-  /** Provider's last-modified marker; unchanged postings are reused on refresh. */
-  version: string;
+  /** When the stored row last changed; unchanged postings aren't analyzed again. */
+  updatedAt: Date;
 }
 
 export interface BoardStatus extends BoardRef {
+  /** "loading" means the worker hasn't scanned the board yet. */
   state: "ready" | "loading" | "error";
   postings: number;
   fetchedAt: string | null;
   error: string | null;
 }
 
-/** Oldest posting we keep. Suggestions can look back at most this far. */
+/** Suggestions can look back at most this far. The worker keeps postings for as long. */
 export const MAX_AGE_DAYS = 14;
-const TTL_MS = 2 * 60 * 60 * 1000;
-const RETRY_FAILED_MS = 15 * 60 * 1000;
-const REQUEST_TIMEOUT_MS = 20_000;
-const MAX_DESCRIPTION = 30_000;
-const USER_AGENT = "JobTracker/1.0 (job suggestions)";
 
-// A starting set of companies with public boards (verified 2026-11). Users add
-// their own on top. Weighted toward employers that hire interns, co-ops and new grads.
-export const DEFAULT_BOARDS: BoardRef[] = [
-  ["greenhouse", "airbnb", "Airbnb"],
-  ["greenhouse", "affirm", "Affirm"],
-  ["greenhouse", "airtable", "Airtable"],
-  ["greenhouse", "anthropic", "Anthropic"],
-  ["greenhouse", "applovin", "AppLovin"],
-  ["greenhouse", "asana", "Asana"],
-  ["greenhouse", "betterment", "Betterment"],
-  ["greenhouse", "block", "Block"],
-  ["greenhouse", "brex", "Brex"],
-  ["greenhouse", "chime", "Chime"],
-  ["greenhouse", "cloudflare", "Cloudflare"],
-  ["greenhouse", "coinbase", "Coinbase"],
-  ["greenhouse", "coursera", "Coursera"],
-  ["greenhouse", "databricks", "Databricks"],
-  ["greenhouse", "datadog", "Datadog"],
-  ["greenhouse", "discord", "Discord"],
-  ["greenhouse", "dropbox", "Dropbox"],
-  ["greenhouse", "duolingo", "Duolingo"],
-  ["greenhouse", "elastic", "Elastic"],
-  ["greenhouse", "epicgames", "Epic Games"],
-  ["greenhouse", "faire", "Faire"],
-  ["greenhouse", "figma", "Figma"],
-  ["greenhouse", "flexport", "Flexport"],
-  ["greenhouse", "gitlab", "GitLab"],
-  ["greenhouse", "gusto", "Gusto"],
-  ["greenhouse", "hootsuite", "Hootsuite"],
-  ["greenhouse", "imc", "IMC Trading"],
-  ["greenhouse", "instacart", "Instacart"],
-  ["greenhouse", "intercom", "Intercom"],
-  ["greenhouse", "janestreet", "Jane Street"],
-  ["greenhouse", "jumptrading", "Jump Trading"],
-  ["greenhouse", "klaviyo", "Klaviyo"],
-  ["greenhouse", "lattice", "Lattice"],
-  ["greenhouse", "lyft", "Lyft"],
-  ["greenhouse", "mercury", "Mercury"],
-  ["greenhouse", "mongodb", "MongoDB"],
-  ["greenhouse", "okta", "Okta"],
-  ["greenhouse", "oscar", "Oscar Health"],
-  ["greenhouse", "peloton", "Peloton"],
-  ["greenhouse", "pinterest", "Pinterest"],
-  ["greenhouse", "point72", "Point72"],
-  ["greenhouse", "questrade", "Questrade"],
-  ["greenhouse", "reddit", "Reddit"],
-  ["greenhouse", "riotgames", "Riot Games"],
-  ["greenhouse", "robinhood", "Robinhood"],
-  ["greenhouse", "roblox", "Roblox"],
-  ["greenhouse", "samsara", "Samsara"],
-  ["greenhouse", "scaleai", "Scale AI"],
-  ["greenhouse", "sofi", "SoFi"],
-  ["greenhouse", "squarespace", "Squarespace"],
-  ["greenhouse", "stripe", "Stripe"],
-  ["greenhouse", "tailscale", "Tailscale"],
-  ["greenhouse", "toast", "Toast"],
-  ["greenhouse", "twilio", "Twilio"],
-  ["greenhouse", "vercel", "Vercel"],
-  ["greenhouse", "verkada", "Verkada"],
-  ["greenhouse", "waymo", "Waymo"],
-  ["greenhouse", "webflow", "Webflow"],
-  ["greenhouse", "zocdoc", "Zocdoc"],
-  ["lever", "palantir", "Palantir"],
-  ["lever", "spotify", "Spotify"],
-  ["lever", "shieldai", "Shield AI"],
-  ["lever", "whoop", "WHOOP"],
-  ["lever", "zoox", "Zoox"],
-  ["ashby", "1password", "1Password"],
-  ["ashby", "benevity", "Benevity"],
-  ["ashby", "cohere", "Cohere"],
-  ["ashby", "deel", "Deel"],
-  ["ashby", "elevenlabs", "ElevenLabs"],
-  ["ashby", "koho", "KOHO"],
-  ["ashby", "linear", "Linear"],
-  ["ashby", "notion", "Notion"],
-  ["ashby", "openai", "OpenAI"],
-  ["ashby", "perplexity", "Perplexity"],
-  ["ashby", "plaid", "Plaid"],
-  ["ashby", "posthog", "PostHog"],
-  ["ashby", "ramp", "Ramp"],
-  ["ashby", "replit", "Replit"],
-  ["ashby", "supabase", "Supabase"],
-  ["ashby", "vanta", "Vanta"],
-  ["ashby", "wealthsimple", "Wealthsimple"],
-].map(([provider, slug, name]) => ({ provider: provider as Provider, slug, name }));
+// A starting set of companies with public boards, shared with the worker.
+// Users add their own on top. Weighted toward employers that hire interns,
+// co-ops and new grads.
+export const DEFAULT_BOARDS = defaultBoards as BoardRef[];
 
 export const boardKey = (b: { provider: string; slug: string }) => `${b.provider}:${b.slug.toLowerCase()}`;
 
@@ -202,56 +111,7 @@ export function parseBoardInput(input: string): { provider: Provider; slug: stri
   return SLUG.test(slug) ? { provider, slug } : null;
 }
 
-// ---------- Fetching ----------
-
-class BoardNotFoundError extends Error {}
-class RateLimitError extends Error {}
-
-async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, {
-    headers: { Accept: "application/json", "User-Agent": USER_AGENT },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  if (res.status === 404) throw new BoardNotFoundError("Board not found");
-  if (res.status === 429) throw new RateLimitError("Rate limited");
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return (await res.json()) as T;
-}
-
-/** Runs at most `limit` tasks at once. */
-function limiter(limit: number) {
-  let active = 0;
-  const queue: (() => void)[] = [];
-  return async function run<T>(task: () => Promise<T>): Promise<T> {
-    if (active >= limit) await new Promise<void>((resolve) => queue.push(resolve));
-    active++;
-    try {
-      return await task();
-    } finally {
-      active--;
-      queue.shift()?.();
-    }
-  };
-}
-
-const boardLimit = limiter(4);
-
-const SALARY =
-  /(?:US|CA|C)?\$\s?\d{1,3}(?:[,.]\d{3})*(?:\.\d+)?\s?[kK]?\s*(?:-|–|—|to)\s*(?:US|CA|C)?\$?\s?\d{1,3}(?:[,.]\d{3})*(?:\.\d+)?\s?[kK]?(?:\s*(?:USD|CAD))?(?:\s*(?:\/|per)\s*(?:hour|hr|year|yr|annum))?/i;
-
-function findSalary(text: string) {
-  return SALARY.exec(text)?.[0].replace(/\s+/g, " ").trim() ?? null;
-}
-
-function cutoff(now = Date.now()) {
-  return now - MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
-}
-
-type Draft = Omit<Posting, "skills" | "requiredYears" | "level" | "salary" | "jobType"> & {
-  salary?: string | null;
-  /** Extra employment-type labels from the board (e.g. Greenhouse custom fields). */
-  typeLabels?: string[];
-};
+// ---------- Reading stored postings ----------
 
 // The company's own name shouldn't count as a skill ("GitLab" => Git, "MongoDB", "Datadog").
 function withoutCompany(text: string, company: string) {
@@ -259,302 +119,147 @@ function withoutCompany(text: string, company: string) {
   return name ? text.replace(new RegExp(`(?<![\\w+#])${name}(?![\\w+#])`, "gi"), " ") : text;
 }
 
-function finish({ typeLabels = [], ...d }: Draft): Posting {
-  const description = d.description.slice(0, MAX_DESCRIPTION);
+type Row = Awaited<ReturnType<typeof prisma.jobPosting.findMany>>[number];
+
+// The description is only needed for the analysis, so it isn't kept in memory.
+function analyze(row: Row): Posting {
+  const { key, company, title, location, remote, url, postedAt, description, salary, employmentType, updatedAt } = row;
   return {
-    ...d,
-    jobType: classifyJobType({ title: d.title, labels: [d.employmentType, ...typeLabels], description }),
-    description,
-    salary: d.salary ?? findSalary(description),
-    skills: postingSkills(withoutCompany(`${d.title}\n${description}`, d.company)),
+    key,
+    provider: row.provider as Provider,
+    company,
+    title,
+    location,
+    remote,
+    url,
+    postedAt,
+    salary,
+    employmentType,
+    updatedAt,
+    jobType: classifyJobType({ title, labels: [employmentType, ...row.typeLabels], description }),
+    skills: postingSkills(withoutCompany(`${title}\n${description}`, company)),
     requiredYears: requiredYears(description),
-    level: roleLevel(d.title),
+    level: roleLevel(title),
   };
 }
 
-const looksRemote = (...parts: (string | null | undefined)[]) => parts.some((p) => p && /\bremote\b/i.test(p));
-
-interface GreenhouseJob {
-  id: number;
-  title: string;
-  absolute_url: string;
-  updated_at: string;
-  first_published?: string | null;
-  location?: { name?: string } | null;
-  company_name?: string;
-  content?: string;
-  metadata?: { name?: string | null; value?: unknown }[] | null;
+interface CachedBoard {
+  fetchedAt: number;
+  postings: Map<string, Posting>;
 }
 
-async function fetchGreenhouse(board: BoardRef, previous: Map<string, Posting>) {
-  const slug = encodeURIComponent(board.slug);
-  const base = `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs`;
-  // The list without descriptions is ~10x smaller than with them. Greenhouse
-  // rate-limits bursts, so a refresh makes at most two requests per board: the
-  // list, then either a few single-job requests or one request with all content.
-  const { jobs } = await getJson<{ jobs: GreenhouseJob[] }>(base);
-  const since = cutoff();
-  const recent = jobs.filter((j) => Date.parse(j.first_published ?? j.updated_at) >= since);
-  const company = jobs.find((j) => j.company_name)?.company_name ?? board.name;
-  const keyOf = (job: GreenhouseJob) => `greenhouse:${board.slug.toLowerCase()}:${job.id}`;
+const cache = new Map<string, CachedBoard>();
+const READ_BATCH = 500;
 
-  const stale = recent.filter((j) => previous.get(keyOf(j))?.version !== j.updated_at);
-  const content = new Map<number, string>();
-  if (stale.length > 3) {
-    const full = await getJson<{ jobs: GreenhouseJob[] }>(`${base}?content=true`);
-    for (const j of full.jobs) if (j.content) content.set(j.id, j.content);
-  } else {
-    for (const job of stale) {
-      const full = await getJson<GreenhouseJob>(`${base}/${job.id}`).catch(() => null);
-      if (full?.content) content.set(job.id, full.content);
-    }
-  }
+/** Brings the cached boards up to date, reading only postings that changed since. */
+async function refresh(scans: { boardKey: string; fetchedAt: Date | null }[]) {
+  const stale = scans.filter((s) => s.fetchedAt && cache.get(s.boardKey)?.fetchedAt !== s.fetchedAt.getTime());
+  if (!stale.length) return;
 
-  const postings = recent.map((job): Posting | null => {
-    const key = keyOf(job);
-    const cached = previous.get(key);
-    const html = content.get(job.id);
-    if (html === undefined) return cached ?? null;
-    const location = job.location?.name?.trim() || null;
-    return finish({
-      key,
-      provider: "greenhouse",
-      boardSlug: board.slug,
-      company,
-      title: job.title.trim(),
-      location,
-      remote: looksRemote(location, job.title),
-      url: job.absolute_url,
-      postedAt: new Date(job.first_published ?? job.updated_at),
-      description: htmlToText(html),
-      employmentType: null,
-      typeLabels: greenhouseTypeLabels(job.metadata),
-      version: job.updated_at,
-    });
+  const heads = await prisma.jobPosting.findMany({
+    where: { boardKey: { in: stale.map((s) => s.boardKey) } },
+    select: { key: true, boardKey: true, updatedAt: true },
   });
-  return { company, postings: postings.filter((p): p is Posting => p !== null) };
-}
-
-interface LeverJob {
-  id: string;
-  text: string;
-  hostedUrl: string;
-  createdAt: number;
-  updatedAt?: number;
-  workplaceType?: string;
-  categories?: { location?: string; allLocations?: string[]; commitment?: string };
-  descriptionPlain?: string;
-  lists?: { text: string; content: string }[];
-  additionalPlain?: string;
-  salaryRange?: { min?: number; max?: number; currency?: string; interval?: string } | null;
-}
-
-async function fetchLever(board: BoardRef) {
-  const host = "https://api.lever.co";
-  const jobs = await getJson<LeverJob[]>(`${host}/v0/postings/${encodeURIComponent(board.slug)}?mode=json`);
-  const since = cutoff();
-  const postings = jobs
-    .filter((j) => j.createdAt >= since)
-    .map((job) => {
-      const location = job.categories?.allLocations?.join(" · ") || job.categories?.location || null;
-      const range = job.salaryRange;
-      const salary =
-        range?.min && range?.max
-          ? `${range.currency ?? ""} ${range.min.toLocaleString("en-US")} – ${range.max.toLocaleString("en-US")}${
-              range.interval ? ` ${range.interval.replace(/-/g, " ")}` : ""
-            }`.trim()
-          : null;
-      return finish({
-        key: `lever:${board.slug.toLowerCase()}:${job.id}`,
-        provider: "lever",
-        boardSlug: board.slug,
-        company: board.name,
-        title: job.text.trim(),
-        location,
-        remote: job.workplaceType === "remote" || looksRemote(location),
-        url: job.hostedUrl,
-        postedAt: new Date(job.createdAt),
-        description: [
-          job.descriptionPlain ?? "",
-          ...(job.lists ?? []).map((l) => `${l.text}\n${htmlToText(l.content)}`),
-          job.additionalPlain ?? "",
-        ].join("\n\n"),
-        salary,
-        employmentType: job.categories?.commitment ?? null,
-        version: String(job.updatedAt ?? job.createdAt),
-      });
-    });
-  return { company: board.name, postings };
-}
-
-interface AshbyJob {
-  id?: string;
-  title: string;
-  location?: string;
-  secondaryLocations?: { location?: string }[];
-  isRemote?: boolean;
-  workplaceType?: string;
-  isListed?: boolean;
-  publishedAt: string;
-  jobUrl: string;
-  descriptionPlain?: string;
-  descriptionHtml?: string;
-  employmentType?: string;
-  compensation?: { compensationTierSummary?: string | null } | null;
-}
-
-const EMPLOYMENT_LABELS: Record<string, string> = {
-  FullTime: "Full-time",
-  PartTime: "Part-time",
-  Intern: "Internship",
-  Contract: "Contract",
-  Temporary: "Temporary",
-};
-
-async function fetchAshby(board: BoardRef) {
-  const { jobs } = await getJson<{ jobs: AshbyJob[] }>(
-    `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(board.slug)}?includeCompensation=true`
-  );
-  const since = cutoff();
-  const postings = jobs
-    .filter((j) => j.isListed !== false && Date.parse(j.publishedAt) >= since)
-    .map((job) => {
-      const locations = [job.location, ...(job.secondaryLocations ?? []).map((l) => l.location)].filter(Boolean);
-      const location = locations.join(" · ") || null;
-      return finish({
-        key: `ashby:${board.slug.toLowerCase()}:${job.id ?? job.jobUrl}`,
-        provider: "ashby",
-        boardSlug: board.slug,
-        company: board.name,
-        title: job.title.trim(),
-        location,
-        remote: job.isRemote === true || job.workplaceType === "Remote" || looksRemote(location),
-        url: job.jobUrl,
-        postedAt: new Date(job.publishedAt),
-        description: job.descriptionPlain ?? htmlToText(job.descriptionHtml ?? ""),
-        salary: job.compensation?.compensationTierSummary ?? null,
-        employmentType: job.employmentType ? EMPLOYMENT_LABELS[job.employmentType] ?? job.employmentType : null,
-        version: job.publishedAt,
-      });
-    });
-  return { company: board.name, postings };
-}
-
-// ---------- Cache ----------
-
-interface BoardEntry {
-  ref: BoardRef;
-  postings: Posting[];
-  fetchedAt: number | null;
-  failedAt: number | null;
-  error: string | null;
-  inflight: Promise<void> | null;
-}
-
-const boards = new Map<string, BoardEntry>();
-const postingIndex = new Map<string, Posting>();
-
-function entryFor(ref: BoardRef) {
-  const key = boardKey(ref);
-  let entry = boards.get(key);
-  if (!entry) {
-    entry = { ref, postings: [], fetchedAt: null, failedAt: null, error: null, inflight: null };
-    boards.set(key, entry);
+  const next = new Map(stale.map((s) => [s.boardKey, new Map<string, Posting>()]));
+  const changed: string[] = [];
+  for (const head of heads) {
+    const known = cache.get(head.boardKey)?.postings.get(head.key);
+    if (known && known.updatedAt.getTime() === head.updatedAt.getTime()) next.get(head.boardKey)!.set(head.key, known);
+    else changed.push(head.key);
   }
-  return entry;
+  for (let i = 0; i < changed.length; i += READ_BATCH) {
+    const rows = await prisma.jobPosting.findMany({ where: { key: { in: changed.slice(i, i + READ_BATCH) } } });
+    for (const row of rows) next.get(row.boardKey)?.set(row.key, analyze(row));
+  }
+  for (const s of stale) cache.set(s.boardKey, { fetchedAt: s.fetchedAt!.getTime(), postings: next.get(s.boardKey)! });
 }
 
-function refresh(entry: BoardEntry): Promise<void> {
-  if (entry.inflight) return entry.inflight;
-  entry.inflight = boardLimit(async () => {
-    const { ref } = entry;
-    const previous = new Map(entry.postings.map((p) => [p.key, p]));
-    try {
-      const result =
-        ref.provider === "greenhouse"
-          ? await fetchGreenhouse(ref, previous)
-          : ref.provider === "lever"
-            ? await fetchLever(ref)
-            : await fetchAshby(ref);
-      for (const p of entry.postings) postingIndex.delete(p.key);
-      entry.postings = result.postings;
-      for (const p of entry.postings) postingIndex.set(p.key, p);
-      entry.fetchedAt = Date.now();
-      entry.error = null;
-      entry.failedAt = null;
-    } catch (err) {
-      entry.failedAt = Date.now();
-      entry.error =
-        err instanceof BoardNotFoundError
-          ? "No public job board found"
-          : err instanceof RateLimitError
-            ? "Job board is rate-limiting requests; will retry shortly"
-            : err instanceof Error && err.name === "TimeoutError"
-            ? "Timed out"
-            : "Couldn't load job board";
-    }
-  }).finally(() => {
-    entry.inflight = null;
+// One refresh at a time, so simultaneous requests don't all analyze the same postings.
+let queue: Promise<void> = Promise.resolve();
+function refreshInTurn(scans: Parameters<typeof refresh>[0]) {
+  const run = queue.then(() => refresh(scans));
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+const findScans = (refs: BoardRef[]) => prisma.boardScan.findMany({ where: { boardKey: { in: refs.map(boardKey) } } });
+
+function statuses(refs: BoardRef[], scans: Awaited<ReturnType<typeof findScans>>): BoardStatus[] {
+  const byKey = new Map(scans.map((s) => [s.boardKey, s]));
+  return refs.map((ref) => {
+    const scan = byKey.get(boardKey(ref));
+    return {
+      ...ref,
+      state: scan?.fetchedAt ? "ready" : scan?.error ? "error" : "loading",
+      postings: scan?.postingCount ?? 0,
+      fetchedAt: scan?.fetchedAt?.toISOString() ?? null,
+      error: scan?.error ?? null,
+    };
   });
-  return entry.inflight;
 }
 
-function needsRefresh(entry: BoardEntry, now: number) {
-  if (entry.inflight) return false;
-  if (entry.failedAt && now - entry.failedAt < RETRY_FAILED_MS) return false;
-  return !entry.fetchedAt || now - entry.fetchedAt > TTL_MS;
+/** How the latest scan of each board went. */
+export async function boardStatuses(refs: BoardRef[]) {
+  return statuses(refs, await findScans(refs));
 }
 
-function status(entry: BoardEntry): BoardStatus {
+/** Recent postings from the given boards, as of the worker's latest scan. */
+export async function loadPostings(refs: BoardRef[]) {
+  const scans = await findScans(refs);
+  await refreshInTurn(scans);
+  const keys = new Set(refs.map(boardKey));
   return {
-    ...entry.ref,
-    state: entry.fetchedAt ? "ready" : entry.error ? "error" : "loading",
-    postings: entry.postings.length,
-    fetchedAt: entry.fetchedAt ? new Date(entry.fetchedAt).toISOString() : null,
-    error: entry.error,
+    postings: [...keys].flatMap((key) => [...(cache.get(key)?.postings.values() ?? [])]),
+    boards: statuses(refs, scans),
   };
 }
 
-/**
- * Recent postings from the given boards. Boards never fetched before are
- * awaited (up to `maxWaitMs`); stale ones refresh in the background.
- */
-export async function loadPostings(refs: BoardRef[], { maxWaitMs = 45_000 } = {}) {
-  const now = Date.now();
-  const entries = refs.map(entryFor);
-  const firstLoads: Promise<void>[] = [];
-  for (const entry of entries) {
-    if (needsRefresh(entry, now)) {
-      const p = refresh(entry);
-      if (!entry.fetchedAt) firstLoads.push(p);
-    } else if (entry.inflight && !entry.fetchedAt) {
-      firstLoads.push(entry.inflight);
-    }
-  }
-  if (firstLoads.length) {
-    await Promise.race([Promise.all(firstLoads), new Promise((resolve) => setTimeout(resolve, maxWaitMs))]);
-  }
-  return {
-    postings: entries.flatMap((e) => e.postings),
-    boards: entries.map(status),
-  };
-}
-
-/** Fetch a single board now (used to validate a board a user adds). */
-export async function checkBoard(ref: BoardRef) {
-  const entry = entryFor(ref);
-  entry.failedAt = null;
-  if (!entry.fetchedAt || entry.error) await refresh(entry);
-  // Greenhouse tells us the real company name; prefer it over the slug.
-  const company = entry.postings[0]?.company;
-  return { status: status(entry), company: ref.provider === "greenhouse" ? company ?? null : null };
-}
-
+/** A stored posting with its full description, or null once it's gone from the board. */
 export function findPosting(key: string) {
-  return postingIndex.get(key) ?? null;
+  return prisma.jobPosting.findUnique({ where: { key } });
 }
 
-/** Start loading the default boards so the first visitor doesn't wait as long. */
-export function warmDefaultBoards() {
-  void loadPostings(DEFAULT_BOARDS, { maxWaitMs: 0 });
+/** Analyze the default boards' postings so the first visitor doesn't wait for it. */
+export async function warmPostings() {
+  try {
+    await loadPostings(DEFAULT_BOARDS);
+  } catch (err) {
+    console.warn("Couldn't pre-load job postings:", err instanceof Error ? err.message : err);
+  }
+}
+
+// ---------- Checking a board a user adds ----------
+
+const CHECK_TIMEOUT_MS = 20_000;
+
+/** Cheapest public endpoint that 404s when the board doesn't exist. */
+function checkUrl({ provider, slug }: { provider: Provider; slug: string }) {
+  const s = encodeURIComponent(slug);
+  switch (provider) {
+    case "greenhouse":
+      return `https://boards-api.greenhouse.io/v1/boards/${s}`;
+    case "lever":
+      return `https://api.lever.co/v0/postings/${s}?mode=json&limit=1`;
+    case "ashby":
+      return `https://api.ashbyhq.com/posting-api/job-board/${s}`;
+  }
+}
+
+/** Confirms a board exists. The worker loads its postings on the next scan. */
+export async function checkBoard(board: { provider: Provider; slug: string }): Promise<{ error: string | null; company: string | null }> {
+  const failed = (error: string) => ({ error, company: null });
+  try {
+    const res = await fetch(checkUrl(board), {
+      headers: { Accept: "application/json", "User-Agent": "JobTracker/1.0 (job suggestions)" },
+      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+    });
+    if (res.status === 404) return failed("No public job board found");
+    if (res.status === 429) return failed("Job board is rate-limiting requests; try again shortly");
+    if (!res.ok) return failed("Couldn't load job board");
+    // Greenhouse tells us the real company name; prefer it over the slug.
+    const company = board.provider === "greenhouse" ? ((await res.json()) as { name?: string }).name?.trim() : null;
+    return { error: null, company: company || null };
+  } catch (err) {
+    return failed(err instanceof Error && err.name === "TimeoutError" ? "Timed out" : "Couldn't load job board");
+  }
 }

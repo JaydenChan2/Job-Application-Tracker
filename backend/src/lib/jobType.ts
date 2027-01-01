@@ -54,12 +54,3 @@ export function classifyJobType(input: { title: string; labels?: (string | null 
   for (const [type, pattern] of DESCRIPTION) if (pattern.test(description)) return type;
   return "full_time";
 }
-
-/** Greenhouse custom fields that describe the employment type (others, like "Workplace Type", don't). */
-export function greenhouseTypeLabels(metadata: { name?: string | null; value?: unknown }[] | null | undefined) {
-  return (metadata ?? [])
-    .filter((m) => /employment|time type|worker|req(?:uisition)? type|job type|commitment|position type/i.test(m.name ?? ""))
-    .filter((m) => !/workplace|event|quota/i.test(m.name ?? ""))
-    .flatMap((m) => (Array.isArray(m.value) ? m.value : [m.value]))
-    .filter((v): v is string => typeof v === "string");
-}

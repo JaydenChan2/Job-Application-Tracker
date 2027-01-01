@@ -1,6 +1,6 @@
 import "dotenv/config";
 import app from "./app";
-import { warmDefaultBoards } from "./lib/jobBoards";
+import { warmPostings } from "./lib/jobBoards";
 
 for (const name of ["DATABASE_URL", "JWT_SECRET"]) {
   if (!process.env[name]) {
@@ -12,6 +12,6 @@ for (const name of ["DATABASE_URL", "JWT_SECRET"]) {
 const port = Number(process.env.PORT) || 4000;
 app.listen(port, () => {
   console.log(`Backend listening on port ${port}`);
-  // Pre-load job postings so the first suggestions request is fast.
-  if (process.env.WARM_JOB_BOARDS !== "false") warmDefaultBoards();
+  // Analyze stored job postings so the first suggestions request is fast.
+  if (process.env.WARM_JOB_BOARDS !== "false") void warmPostings();
 });

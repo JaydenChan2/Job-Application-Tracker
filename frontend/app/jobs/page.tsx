@@ -285,8 +285,8 @@ export default function JobsPage() {
               </p>
             )}
             {data && data.stats.boardsLoading > 0 && !loading && (
-              <Callout icon={Loader2} title={`Still loading ${data.stats.boardsLoading} company boards`}>
-                Refresh in a minute to include their jobs.
+              <Callout icon={Loader2} title={`${data.stats.boardsLoading} company ${data.stats.boardsLoading === 1 ? "board hasn't" : "boards haven't"} been scanned yet`}>
+                Boards are scanned every couple of hours. Their jobs will show up after the next scan.
               </Callout>
             )}
             {dismissed.length > 0 && (
@@ -301,9 +301,9 @@ export default function JobsPage() {
             {loading && (
               <Card className="flex flex-col items-center gap-2 px-6 py-16 text-center">
                 <Loader2 className="size-6 animate-spin text-accent" />
-                <p className="text-sm font-medium text-fg">Scanning company job boards…</p>
+                <p className="text-sm font-medium text-fg">Finding matches…</p>
                 <p className="max-w-sm text-xs text-muted">
-                  The first scan after the server starts can take up to a minute. After that it&apos;s instant.
+                  Comparing your resume with recent postings. This takes longer if the server was asleep.
                 </p>
               </Card>
             )}

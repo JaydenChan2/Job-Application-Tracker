@@ -5,7 +5,6 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { analyzeMatch, postingSkills, resumeSkills, scoreSkills } from "../src/lib/match";
 import { estimateResumeYears, isStudent, requiredYears } from "../src/lib/predict";
-import { htmlToText } from "../src/lib/html";
 
 const snippets = (JSON.parse(readFileSync(join(__dirname, "..", "eval", "skill-labels.json"), "utf8")).cases as { text: string }[]).map((c) => c.text);
 const FILLER =
@@ -40,10 +39,8 @@ function time(label: string, runs: number, fn: () => void) {
 
 const skillCache = postings.map(postingSkills);
 const have = resumeSkills(resume);
-const html = postings.map((p) => `<div><p>${p.replace(/\. /g, ".</p><p>")}</p></div>`);
 
 const results = [
-  time(`Parse HTML of ${POSTINGS} postings`, 5, () => html.forEach(htmlToText)),
   time(`Extract skills from ${POSTINGS} postings (cache fill)`, 5, () => postings.forEach(postingSkills)),
   time(`Extract experience requirements from ${POSTINGS} postings`, 5, () => postings.forEach(requiredYears)),
   time("Analyze one resume (skills, years, student)", 50, () => {
@@ -58,7 +55,7 @@ const results = [
 console.log(`Matching benchmark — ${POSTINGS} synthetic ~4 KB postings, Node ${process.version}\n`);
 const ms = (x: number) => (x < 1 ? x.toFixed(3) : x.toFixed(1)).padStart(7);
 for (const r of results) console.log(`  ${r.label.padEnd(62)} median ${ms(r.median)} ms   p95 ${ms(r.p95)} ms`);
-const cached = results[4].median;
-const uncached = results[5].median;
+const cached = results[3].median;
+const uncached = results[4].median;
 console.log(`\n  Precomputing posting skills makes each suggestions request ${(uncached / cached).toFixed(0)}x faster.`);
 console.log(`  Cached scoring throughput: ${Math.round((POSTINGS / cached) * 1000).toLocaleString()} postings/second.`);

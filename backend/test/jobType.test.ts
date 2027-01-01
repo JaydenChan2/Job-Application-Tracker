@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyJobType, greenhouseTypeLabels, typeFromLabel } from "../src/lib/jobType";
+import { classifyJobType, typeFromLabel } from "../src/lib/jobType";
 
 describe("typeFromLabel", () => {
   it.each([
@@ -65,22 +65,5 @@ describe("classifyJobType", () => {
     ["Our internship program alumni often join full-time.", "full_time"],
   ])("reads clear phrases in the description: %s", (description, expected) => {
     expect(classifyJobType({ title: "Specialist", description })).toBe(expected);
-  });
-});
-
-describe("greenhouseTypeLabels", () => {
-  it("keeps only employment-type fields", () => {
-    expect(
-      greenhouseTypeLabels([
-        { name: "Workplace Type", value: "Remote" },
-        { name: "Employment Type", value: "Summer Internship" },
-        { name: "Worker Sub-Type", value: "Fixed Term (Fixed Term)" },
-        { name: "Time Type", value: null },
-        { name: "Event Type", value: "Career fair" },
-        { name: "Quota Coverage Type", value: "Overlay" },
-        { name: "Req Type", value: ["University - New Grad"] },
-      ])
-    ).toEqual(["Summer Internship", "Fixed Term (Fixed Term)", "University - New Grad"]);
-    expect(greenhouseTypeLabels(null)).toEqual([]);
   });
 });
